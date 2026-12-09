@@ -1,8 +1,15 @@
-const CACHE_NAME = 'quangpm-app-v94';
+try {
+  importScripts('./pages-build.js');
+} catch (error) {
+  // A plain local server serves the Jekyll template without rendering it.
+  if (error.name !== 'SyntaxError') throw error;
+}
+
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v95'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './style.css?v=2.35',
+  './style.css?v=2.36',
   './app.js?v=2.32',
   './freedom.css?v=3',
   './freedom.js?v=4',
@@ -25,9 +32,9 @@ const ASSETS_TO_CACHE = [
   './assistant.js?v=4',
   './assistant.css?v=4',
   './gemini-settings.js',
-  './markdown.js',
+  './markdown.js?v=2.1',
   './marked.min.js',
-  './firebase-config.js',
+  './firebase-config.js?v=1.1',
   './icon.svg',
   './manifest.json',
   './icons/icon-192.png',
@@ -42,6 +49,7 @@ const ASSETS_TO_CACHE = [
   './sound/alex_jauk-calm-zen-river-flowing-228223.mp3',
   './sound/focus.mp3'
 ];
+const PRECACHED_URLS = new Set(ASSETS_TO_CACHE.map((asset) => new URL(asset, self.registration.scope).href));
 
 // In-memory background timers for fallback scheduling
 let workerBackgroundTimers = [];
@@ -51,10 +59,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       console.log('[SW] Opened cache', CACHE_NAME);
-      return cache.addAll(ASSETS_TO_CACHE);
+      return cache.addAll([...PRECACHED_URLS].map((url) => new Request(url, { cache: 'reload' })));
     })
   );
-  self.skipWaiting();
 });
 
 // Activate Service Worker and clean up old caches
@@ -69,14 +76,22 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 // Fetch events: Stale-While-Revalidate strategy for static assets
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const assetUrl = new URL(event.request.url);
+  if (event.request.mode === 'navigate') assetUrl.search = '';
+  if (PRECACHED_URLS.has(assetUrl.href)) {
+    // Keep the open app on the same build until the waiting worker takes over.
+    event.respondWith(caches.open(CACHE_NAME).then((cache) => cache.match(assetUrl.href))
+      .then((cachedResponse) => cachedResponse || fetch(event.request)));
+    return;
+  }
+
   const liveDomains = [
     'firestore.googleapis.com',
     'api.cloudinary.com',
@@ -236,7 +251,9 @@ function syncRemindersInWorker(tasks) {
 // Listen for messages from client windows
 self.addEventListener('message', (event) => {
   if (!event.data) return;
-  if (event.data.type === 'SYNC_REMINDERS') {
+  if (event.data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  } else if (event.data.type === 'SYNC_REMINDERS') {
     syncRemindersInWorker(event.data.tasks || []);
   }
 });

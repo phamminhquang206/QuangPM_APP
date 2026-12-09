@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.35">
+    <link rel="stylesheet" href="style.css?v=2.36">
     <link rel="stylesheet" href="focus-room.css?v=9">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=4">
@@ -1158,6 +1158,11 @@
         <span class="pwa-toast-msg" id="pwa-toast-msg">Cài đặt ứng dụng thành công!</span>
     </div>
 
+    <div class="pwa-update-banner" id="pwa-update-banner" hidden>
+        <span id="pwa-update-status" role="status"></span>
+        <button id="pwa-update-button" type="button">Cập nhật ngay</button>
+    </div>
+
     <!-- ===== LOADING OVERLAY ===== -->
     <div class="loading-overlay" id="loading-overlay">
         <div class="loading-spinner"></div>
@@ -1181,20 +1186,75 @@
     <script src="freedom.js?v=4"></script>
     <script src="app.js?v=2.32"></script>
 
-    <!-- Register Service Worker for PWA -->
+    <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js')
-            .then(registration => {
-              console.log('ServiceWorker registration successful with scope: ', registration.scope);
-              registration.update();
-            })
-            .catch(err => {
-              console.log('ServiceWorker registration failed: ', err);
+        (async function () {
+            if (!('serviceWorker' in navigator)) return;
+
+            const workers = navigator.serviceWorker;
+            const banner = document.getElementById('pwa-update-banner');
+            const status = document.getElementById('pwa-update-status');
+            const button = document.getElementById('pwa-update-button');
+            let controller = workers.controller;
+            let controllerChanged = false;
+
+            function showUpdate() {
+                if (!banner.hidden) return;
+                banner.hidden = false;
+                status.textContent = 'Có phiên bản mới của FlowHub.';
+            }
+
+            workers.addEventListener('controllerchange', () => {
+                if (controller && workers.controller !== controller) {
+                    controllerChanged = true;
+                    if (button.disabled) {
+                        window.location.reload();
+                        return;
+                    }
+                    showUpdate();
+                }
+                controller = workers.controller;
             });
-        });
-      }
+
+            try {
+                const registration = await workers.register('./sw.js', { updateViaCache: 'none' });
+                const showWaitingUpdate = () => {
+                    if (registration.active && registration.waiting) showUpdate();
+                };
+                const watchInstallation = () => {
+                    registration.installing?.addEventListener('statechange', showWaitingUpdate);
+                };
+                registration.addEventListener('updatefound', watchInstallation);
+                watchInstallation();
+                showWaitingUpdate();
+
+                button.addEventListener('click', () => {
+                    const waiting = registration.waiting;
+                    if (!waiting && controllerChanged) {
+                        window.location.reload();
+                    } else if (waiting) {
+                        button.disabled = true;
+                        status.textContent = 'Đang cập nhật FlowHub…';
+                        waiting.postMessage({ type: 'SKIP_WAITING' });
+                        window.setTimeout(() => {
+                            button.disabled = false;
+                            status.textContent = 'Chưa cập nhật được FlowHub. Hãy thử lại.';
+                        }, 15000);
+                    }
+                });
+
+                const checkForUpdate = () => {
+                    if (document.hidden || !navigator.onLine) return;
+                    registration.update().catch(() => {});
+                };
+                document.addEventListener('visibilitychange', checkForUpdate);
+                window.addEventListener('online', checkForUpdate);
+                window.setInterval(checkForUpdate, 60 * 1000);
+                checkForUpdate();
+            } catch (error) {
+                console.warn('Không thể đăng ký service worker:', error);
+            }
+        })();
     </script>
 </body>
 </html>
