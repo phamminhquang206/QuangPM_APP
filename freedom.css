@@ -1,0 +1,47 @@
+#tab-freedom[hidden] { display: none; }
+
+.freedom {
+    max-width: 56rem;
+    margin-inline: auto;
+    padding: clamp(0.75rem, 3vw, 1.5rem);
+    color: var(--text-primary);
+}
+
+.freedom h2 { margin: 0 0 0.75rem; }
+.freedom h3, .freedom p, .freedom dl { margin: 0; }
+.freedom p { white-space: pre-line; }
+.freedom p, .freedom li, .freedom dd { line-height: 1.55; overflow-wrap: anywhere; }
+.freedom-stack, .freedom-card { display: grid; gap: 0.75rem; min-width: 0; }
+.freedom-card { padding: clamp(0.8rem, 3vw, 1.25rem); background: var(--surface-raised);
+    border: 1px solid var(--glass-border); border-radius: 0.85rem; }
+.freedom-card summary { min-height: 2rem; cursor: pointer; font-weight: 650; }
+.freedom-card[open] > summary { margin-bottom: 0.75rem; }
+.freedom-card[open] > :is(label, p, dl, button, ol) + :is(label, p, dl, button, ol) { margin-top: 0.6rem; }
+.freedom-tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.55rem; }
+.freedom-tabs button { flex: 1 1 auto; }
+.freedom label { display: grid; gap: 0.35rem; min-width: 0; }
+.freedom .freedom-check { display: flex; align-items: center; min-height: 2.75rem; gap: 0.7rem; }
+.freedom input[type='checkbox'] { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--accent-purple); }
+.freedom :is(button, input:not([type='checkbox']), textarea, select) {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 0.6rem;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+}
+.freedom :is(input:not([type='checkbox']), textarea, select) { width: 100%; }
+.freedom textarea { resize: vertical; }
+.freedom button { cursor: pointer; }
+.freedom button[aria-pressed='true'] { background: #6132bc; color: white; }
+.freedom :is(button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.freedom progress { width: 100%; accent-color: var(--accent-purple); }
+.freedom .freedom-status { margin-block: 0.55rem; color: var(--text-secondary); }
+.freedom-status:empty { display: none; }
+.freedom-pairs { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.6rem 0.8rem; }
+.freedom-pairs dt { font-weight: 650; overflow-wrap: anywhere; }
+.freedom-pairs dd { margin: 0; }

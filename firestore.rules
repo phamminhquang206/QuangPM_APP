@@ -1,6 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function canUseFreedom(uid) {
+      return request.auth != null && request.auth.uid == uid &&
+        request.auth.token.email_verified == true && request.auth.token.email is string &&
+        request.auth.token.email.lower() in [
+          'phamminhquang206@gmail.com',
+          'quangphamminh704@gmail.com'
+        ];
+    }
+
+    match /freedom2027/{uid} {
+      allow get, create: if canUseFreedom(uid);
+      match /{kind}/{entry} {
+        allow read, write: if kind in ['days', 'weeks', 'goals'] && canUseFreedom(uid);
+      }
+    }
+
     // Each user can only read/write their own data
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;

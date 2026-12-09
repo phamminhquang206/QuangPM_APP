@@ -20,6 +20,20 @@ const sanitizerStart = source.indexOf('    function sanitizeNoteHtml(');
 const sanitizer = source.slice(sanitizerStart, source.indexOf('\n    }', sanitizerStart) + 6);
 const authStart = source.indexOf('        var accountMenu =');
 const authMenu = source.slice(authStart, source.indexOf('        // Google login', authStart));
+const tabsStart = source.indexOf('    function initTabs()');
+const tabs = source.slice(tabsStart, source.indexOf('    // =========================================================', tabsStart));
+const freedomSource = fs.readFileSync(path.join(root, 'freedom.js'), 'utf8');
+const freedomCss = fs.readFileSync(path.join(root, 'freedom.css'), 'utf8');
+const privatePlanPath = path.join(root, 'Project_Freedom_2027_Plan.html');
+const planFixture = fs.existsSync(privatePlanPath) ? fs.readFileSync(privatePlanPath, 'utf8') : `
+<section id="vision"><table><tr><td>Vision</td><td>Test</td></tr></table></section>
+<script>
+const year=[['Test',['Year goal']]];
+const months=[['01/2027 · Test','Month goal']];
+const week=[['Study',150]];
+const daily=[['Sleep',25],['Work',30],['Study',20],['Exercise',15],['Rest',10]];
+const schedule=[['07:00–07:15','Wake up']];
+</script>`;
 
 (async () => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'flowhub-ui-test-'));
@@ -119,6 +133,80 @@ const authMenu = source.slice(authStart, source.indexOf('        // Google login
             }
         }
         console.log('Browser checks passed: nested note edits/save/reopen and account menu visibility at 1440, 390 and 320px, light and dark.');
+        await evaluate(`
+            style.textContent += ${JSON.stringify(freedomCss)};
+            ${tabs}
+            initTabs();
+            ${freedomSource}
+            document.querySelectorAll('.modal-overlay').forEach(node => node.classList.remove('active'));
+            var handleUser;
+            var store = new Map();
+            var listeners = new Map();
+            var closures = 0;
+            function ref(path) {
+                var doc = { path, id: path.split('/').at(-1), exists: store.has(path), data: () => store.get(path) };
+                return {
+                    ...doc,
+                    doc: part => ref(path + '/' + part),
+                    collection: part => ref(path + '/' + part),
+                    get: () => path.includes('/allowed') ? Promise.resolve(doc) : Promise.reject({ code: 'permission-denied' }),
+                    onSnapshot: (_, handler) => {
+                        var refresh = () => handler({ metadata: { fromCache: false }, docs: [...store.keys()]
+                            .filter(key => key.startsWith(path + '/')).map(ref) });
+                        listeners.set(path, refresh);
+                        refresh();
+                        return () => listeners.delete(path);
+                    },
+                    set: async fields => {
+                        store.set(path, { ...store.get(path), ...fields });
+                        listeners.get(path.slice(0, path.lastIndexOf('/')))?.();
+                    }
+                };
+            }
+            var db = { collection: ref, runTransaction: callback => callback({
+                get: doc => doc.get(), set: (doc, record) => store.set(doc.path, record)
+            }) };
+            ProjectFreedom.mount({ onIdTokenChanged: callback => { handleUser = callback; } },
+                async () => ({ db, close: async () => { closures++; } }));
+        `);
+        assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() => document.getElementById('tab-freedom').hidden)`), true);
+        assert.equal(await evaluate(`(async () => {
+            await handleUser({ uid: 'allowed', emailVerified: true });
+            document.getElementById('tab-freedom').click();
+            var input = document.querySelector('#freedom-section input[type=file]');
+            var transfer = new DataTransfer();
+            transfer.items.add(new File([${JSON.stringify(planFixture)}], 'Project_Freedom_2027_Plan.html', { type: 'text/html' }));
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('change'));
+            await new Promise(resolve => setTimeout(resolve, 300));
+            var plan = JSON.parse(store.get('freedom2027/allowed').planJson);
+            return plan.daily.length === 5 && !!document.querySelector('[data-freedom-focus="today"]');
+        })()`), true, 'Uploads the original HTML as private Firestore data and opens Today');
+        assert.equal(await evaluate(`(async () => {
+            var quest = document.querySelectorAll('#freedom-section input[type=checkbox]')[1];
+            quest.click();
+            var hours = document.querySelector('#freedom-section input[type=number]');
+            hours.focus(); hours.value = '0'; hours.dispatchEvent(new Event('input'));
+            await new Promise(resolve => setTimeout(resolve, 600));
+            hours.blur();
+            var day = [...store].find(([key]) => key.includes('/days/'))?.[1];
+            return !!day?.done?.[0] && day.sleep === 0;
+        })()`), true, 'Completes a source quest and autosaves an explicit zero');
+        for (const width of [320, 390, 1440]) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
+            for (const view of ['today', 'week', 'plan', 'journal']) {
+                assert.equal(await evaluate(`(function() {
+                    document.querySelector('[data-freedom-focus="${view}"]').click();
+                    var panel = document.getElementById('freedom-section');
+                    var nav = document.querySelector('.tab-nav');
+                    return panel.scrollWidth <= panel.clientWidth + 1 && nav.scrollWidth <= nav.clientWidth + 1;
+                })()`), true, `${view} fits at ${width}px`);
+            }
+        }
+        assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() =>
+            document.getElementById('tab-freedom').hidden && document.getElementById('freedom-section').childElementCount === 0 &&
+            listeners.size === 0 && closures === 3)`), true, 'Switching accounts clears the private session');
+        console.log('Project Freedom browser checks passed: account isolation, source HTML import, autosave and four responsive screens.');
     } finally {
         if (socket) socket.close();
         browser.kill();

@@ -811,6 +811,7 @@
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         function activateTab(btn, moveFocus) {
+            if (btn.hidden) return;
             var tab = btn.getAttribute('data-tab');
             var targetSection = document.getElementById(tab + '-section');
             if (!targetSection) return;
@@ -846,23 +847,24 @@
             });
 
             btn.addEventListener('keydown', function (event) {
-                var currentIndex = Array.prototype.indexOf.call(tabBtns, btn);
+                var visibleTabs = Array.from(tabBtns).filter(function (item) { return !item.hidden; });
+                var currentIndex = visibleTabs.indexOf(btn);
                 var nextIndex = currentIndex;
 
                 if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                    nextIndex = (currentIndex + 1) % tabBtns.length;
+                    nextIndex = (currentIndex + 1) % visibleTabs.length;
                 } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                    nextIndex = (currentIndex - 1 + tabBtns.length) % tabBtns.length;
+                    nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
                 } else if (event.key === 'Home') {
                     nextIndex = 0;
                 } else if (event.key === 'End') {
-                    nextIndex = tabBtns.length - 1;
+                    nextIndex = visibleTabs.length - 1;
                 } else {
                     return;
                 }
 
                 event.preventDefault();
-                activateTab(tabBtns[nextIndex], true);
+                activateTab(visibleTabs[nextIndex], true);
             });
         });
     }
@@ -6661,6 +6663,20 @@
         window.__todoApp = new TodoList();
         window.__noteApp = new NoteApp();
         window.__habitApp = new HabitApp();
+        if (window.ProjectFreedom) {
+            window.ProjectFreedom.mount(auth, async function (user, generation) {
+                var session = firebase.initializeApp(db.app.options, 'freedom-' + generation);
+                try {
+                    var sessionAuth = session.auth();
+                    await sessionAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+                    await sessionAuth.updateCurrentUser(user);
+                    return { db: session.firestore(), close: function () { return session.delete(); } };
+                } catch (error) {
+                    await session.delete();
+                    throw error;
+                }
+            });
+        }
         window.__assistantApp = new window.FlowHubAssistant({
             db: db,
             getTasks: function () { return window.__todoApp.tasks; },

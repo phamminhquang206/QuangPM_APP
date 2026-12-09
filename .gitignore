@@ -8,3 +8,7 @@ Thumbs.db
 
 # Firebase (local cache)
 .firebase/
+
+# Private Project Freedom source and local progress exports
+/Project_Freedom_2027_Plan.html
+/Project_Freedom_progress_*.json
