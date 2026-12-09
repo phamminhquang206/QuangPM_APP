@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { readRows, legacyRecords, dayScore, monday } = require('../freedom.js');
+const { readRows, legacyRecords, dayScore, dailyQuests, monday } = require('../freedom.js');
 
 test('reads only literal plan rows and preserves wording, order and XP', () => {
     const source = "const daily=[['Ngủ đủ 7–9 tiếng',25],['Việc công ty',30]];\nthrow new Error('never run');";
@@ -27,4 +27,20 @@ test('a rest day excludes the company task without changing its stored completio
     assert.deepEqual(dayScore(schedule, record, '2027-01-09'), [25, 70]);
     assert.deepEqual(dayScore(schedule, { ...record, rest: false }, '2027-01-09'), [55, 100]);
     assert.equal(record.done[1], true);
+});
+
+test('daily quests use the exact morning and evening text of the selected weekday', () => {
+    const table = [['Ngày', 'Buổi sáng', 'Buổi tối'], ['Chủ nhật', 'Tổng kết tuần 15 phút', 'Gia đình, nghỉ ngơi'],
+        ['Thứ 2', 'Học chứng khoán 30 phút', 'Vọc công nghệ'], ['Thứ 6', 'Tự do, nghỉ ngơi', 'Giải trí tự do']];
+    const daily = [['Ngủ', 25], ['Việc công ty', 30], ['Học', 20], ['Vận động', 15], ['Sở thích', 10]];
+    const plan = { daily, reference: { week: { tables: [table] } } };
+    const record = { done: { 1: true, 2: true, 4: true } };
+    for (const [day, expected] of [['2027-01-03', table[1]], ['2027-01-04', table[2]], ['2027-01-08', table[3]]]) {
+        const tasks = dailyQuests(plan, day, record);
+        assert.deepEqual(tasks[2], { index: 2, title: 'Buổi sáng · ' + expected[1], xp: 20, off: false, done: true });
+        assert.deepEqual(tasks[4], { index: 4, title: 'Buổi tối · ' + expected[2], xp: 10, off: false, done: true });
+        assert.equal(tasks[1].off, day === '2027-01-03');
+        assert.equal(tasks[3].title, 'Vận động');
+    }
+    assert.equal(dailyQuests({ daily }, '2027-01-04', record)[2].title, 'Học');
 });

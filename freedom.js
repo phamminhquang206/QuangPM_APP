@@ -98,6 +98,21 @@
         }, [0, 0]);
     }
 
+    function dailyQuests(plan, day, record) {
+        const dayName = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][weekday(day)];
+        const schedule = plan.reference?.week?.tables?.[0]?.find(([name]) =>
+            name?.toLocaleLowerCase('vi') === dayName?.toLocaleLowerCase('vi'));
+        const scheduledTitles = {
+            2: schedule?.[1] && 'Buổi sáng · ' + schedule[1],
+            4: schedule?.[2] && 'Buổi tối · ' + schedule[2]
+        };
+        const rest = record.rest ?? [0, 6].includes(weekday(day));
+        return plan.daily.map(([title, xp], index) => {
+            const off = rest && index === 1;
+            return { index, title: scheduledTitles[index] || title, xp, off, done: !off && !!record.done?.[index] };
+        });
+    }
+
     function element(tag, value, className) {
         const node = document.createElement(tag);
         if (value != null) node.textContent = value;
@@ -286,8 +301,7 @@
             const rest = record.rest ?? [0, 6].includes(weekday(day));
             const [points, maximum] = dayScore(this.plan.daily, record, day);
             return { hasPlan: true, ready: true, day, points, maximum, rest,
-                tasks: this.plan.daily.flatMap(([title, xp], index) => rest && index === 1 ? [] :
-                    [{ index, title, xp, done: !!record.done?.[index] }]),
+                tasks: dailyQuests(this.plan, day, record).filter(task => !task.off),
                 sleep: record.sleep ?? null, mood: record.mood ?? null, note: record.note || '' };
         }
 
@@ -441,11 +455,9 @@
             const write = fields => this.save('days', day, fields);
             const rest = data.rest ?? [0, 6].includes(weekday(day));
             const [points, max] = dayScore(this.plan.daily, data, day);
-            const list = this.plan.daily.map(([task, xp], index) => {
-                const off = rest && index === 1;
-                return field(task + (off ? ' · Không áp dụng' : ' · +' + xp + ' XP'), !off && data.done?.[index],
-                    'checkbox', value => write({ done: { [index]: value } }), off ? { disabled: '' } : {});
-            });
+            const list = dailyQuests(this.plan, day, data).map(({ title, xp, index, done, off }) =>
+                field(title + (off ? ' · Không áp dụng' : ' · +' + xp + ' XP'), done,
+                    'checkbox', value => write({ done: { [index]: value } }), off ? { disabled: '' } : {}));
             const schedule = this.plan.reference.day;
             return stack(this.dateControl(day, value => { this.day = value; }, 'Ngày theo dõi'),
                 ...(day === today() ? [] : [button('Về hôm nay', () => { this.day = today(); this.render(); })]),
@@ -527,6 +539,6 @@
         }
     }
 
-    if (typeof module === 'object' && module.exports) module.exports = { readRows, legacyRecords, dayScore, monday };
+    if (typeof module === 'object' && module.exports) module.exports = { readRows, legacyRecords, dayScore, dailyQuests, monday };
     else root.ProjectFreedom = { mount: (auth, connect, onChange = () => {}) => new Freedom(auth, connect, onChange) };
 })(typeof window === 'undefined' ? globalThis : window);

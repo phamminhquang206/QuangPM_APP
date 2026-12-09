@@ -29,6 +29,8 @@ const assistantCss = fs.readFileSync(path.join(root, 'assistant.css'), 'utf8');
 const privatePlanPath = path.join(root, 'Project_Freedom_2027_Plan.html');
 const planFixture = fs.existsSync(privatePlanPath) ? fs.readFileSync(privatePlanPath, 'utf8') : `
 <section id="vision"><table><tr><td>Vision</td><td>Test</td></tr></table></section>
+<section id="week"><table>${['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
+        .map((day, i) => '<tr><td>' + day + '</td><td>Morning ' + i + '</td><td>Evening ' + i + '</td></tr>').join('')}</table></section>
 <script>
 const year=[['Test',['Year goal']]];
 const months=[['01/2027 · Test','Month goal']];
@@ -224,6 +226,12 @@ const schedule=[['07:00–07:15','Wake up']];
             assistant.open();
             var toggle = document.querySelector('#assistant-freedom-tasks input');
             if (!toggle?.checked || !document.getElementById('assistant-freedom-checkin').textContent.includes('Ngủ 0 giờ')) return false;
+            var freedomToday = freedom.assistantToday('allowed');
+            var weekday = new Date(freedomToday.day + 'T12:00:00Z').getUTCDay();
+            var expectedDay = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][weekday];
+            var weekly = JSON.parse(store.get('freedom2027/allowed').planJson).reference.week.tables[0].find(row => row[0] === expectedDay);
+            var freedomTasks = document.getElementById('assistant-freedom-tasks').textContent;
+            if (!freedomTasks.includes('Buổi sáng · ' + weekly[1]) || !freedomTasks.includes('Buổi tối · ' + weekly[2])) return false;
             toggle.click();
             await new Promise(resolve => setTimeout(resolve, 50));
             if (freedom.assistantToday('allowed').tasks[0].done) return false;
