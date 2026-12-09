@@ -138,8 +138,8 @@
     overflow-wrap: anywhere;
 }
 .assistant-task > :last-child { flex-shrink: 0; color: var(--text-secondary); }
-.assistant-habit-list { list-style: none; }
-.assistant-habit-list li {
+.assistant-freedom-list { list-style: none; }
+.assistant-freedom-list li {
     display: flex;
     justify-content: space-between;
     gap: 8px;
@@ -147,7 +147,9 @@
     border-top: 1px solid var(--glass-border);
     overflow-wrap: anywhere;
 }
-.assistant-habit-progress { flex-shrink: 0; color: var(--text-secondary); font-size: .875rem; }
+.assistant-freedom-list label { display: flex; gap: 8px; align-items: center; min-height: 32px; cursor: pointer; }
+.assistant-freedom-list input { flex: 0 0 auto; accent-color: var(--accent-purple); }
+.assistant-freedom-xp { flex-shrink: 0; color: var(--text-secondary); font-size: .875rem; align-self: center; }
 
 .assistant-form,
 .assistant-picker,

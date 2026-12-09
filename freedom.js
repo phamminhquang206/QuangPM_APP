@@ -200,9 +200,10 @@
     }
 
     class Freedom {
-        constructor(auth, connect) {
+        constructor(auth, connect, onChange) {
             this.auth = auth;
             this.connect = connect;
+            this.onChange = onChange;
             this.tab = document.getElementById('tab-freedom');
             this.panel = document.getElementById('freedom-section');
             this.generation = 0;
@@ -230,6 +231,7 @@
             this.tab.hidden = true;
             this.panel.hidden = true;
             this.panel.replaceChildren();
+            this.onChange();
         }
 
         async setAccount(user) {
@@ -259,11 +261,13 @@
                         this.records[kind] = new Map(result.docs.map(doc => [doc.id, doc.data()]));
                         this.loaded = loaded.size === kinds.length;
                         this.render();
+                        this.onChange();
                     }, error => {
                         if (this.workspace === workspace && error.code === 'permission-denied') this.clear();
                     }));
                 }
                 this.render();
+                this.onChange();
             } catch {
                 await session?.close().catch(() => {});
             }
@@ -274,18 +278,48 @@
             if (this.statusNode) this.statusNode.textContent = text;
         }
 
+        assistantToday(uid) {
+            if (!this.workspace || uid !== this.uid) return null;
+            if (!this.plan || !this.loaded) return { hasPlan: !!this.plan, ready: false };
+            const day = today();
+            const record = this.records.days.get(day) || {};
+            const rest = record.rest ?? [0, 6].includes(weekday(day));
+            const [points, maximum] = dayScore(this.plan.daily, record, day);
+            return { hasPlan: true, ready: true, day, points, maximum, rest,
+                tasks: this.plan.daily.flatMap(([title, xp], index) => rest && index === 1 ? [] :
+                    [{ index, title, xp, done: !!record.done?.[index] }]),
+                sleep: record.sleep ?? null, mood: record.mood ?? null, note: record.note || '' };
+        }
+
+        async setAssistantQuest(uid, day, index, done) {
+            const current = this.assistantToday(uid);
+            if (!current?.ready || current.day !== day || !current.tasks.some(task => task.index === index)) return false;
+            return this.save('days', day, { done: { [index]: done } });
+        }
+
+        openToday(uid) {
+            if (!this.assistantToday(uid)) return false;
+            this.day = today();
+            this.view = 'today';
+            this.tab.click();
+            this.panel.focus();
+            return true;
+        }
+
         async save(kind, id, fields) {
             const workspace = this.workspace;
-            if (!workspace) return;
+            if (!workspace) return false;
             this.status('Đang đồng bộ…');
             try {
                 await workspace.collection(kind).doc(id).set(fields, { merge: true });
                 if (workspace === this.workspace) this.status('Đã lưu vào Firebase.');
+                return workspace === this.workspace;
             } catch {
                 if (workspace === this.workspace) {
                     this.render();
                     this.status('Chưa lưu được. Kiểm tra kết nối và thử lại.');
                 }
+                return false;
             }
         }
 
@@ -308,6 +342,7 @@
                 this.plan = JSON.parse(snapshot.data()?.planJson || 'null');
                 this.status('Đã nạp kế hoạch.');
                 this.render();
+                this.onChange();
             } catch (error) {
                 if (this.workspace === workspace) this.status(error.message);
             }
@@ -493,5 +528,5 @@
     }
 
     if (typeof module === 'object' && module.exports) module.exports = { readRows, legacyRecords, dayScore, monday };
-    else root.ProjectFreedom = { mount: (auth, connect) => new Freedom(auth, connect) };
+    else root.ProjectFreedom = { mount: (auth, connect, onChange = () => {}) => new Freedom(auth, connect, onChange) };
 })(typeof window === 'undefined' ? globalThis : window);

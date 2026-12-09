@@ -24,6 +24,8 @@ const tabsStart = source.indexOf('    function initTabs()');
 const tabs = source.slice(tabsStart, source.indexOf('    // =========================================================', tabsStart));
 const freedomSource = fs.readFileSync(path.join(root, 'freedom.js'), 'utf8');
 const freedomCss = fs.readFileSync(path.join(root, 'freedom.css'), 'utf8');
+const assistantSource = fs.readFileSync(path.join(root, 'assistant.js'), 'utf8');
+const assistantCss = fs.readFileSync(path.join(root, 'assistant.css'), 'utf8');
 const privatePlanPath = path.join(root, 'Project_Freedom_2027_Plan.html');
 const planFixture = fs.existsSync(privatePlanPath) ? fs.readFileSync(privatePlanPath, 'utf8') : `
 <section id="vision"><table><tr><td>Vision</td><td>Test</td></tr></table></section>
@@ -134,10 +136,11 @@ const schedule=[['07:00–07:15','Wake up']];
         }
         console.log('Browser checks passed: nested note edits/save/reopen and account menu visibility at 1440, 390 and 320px, light and dark.');
         await evaluate(`
-            style.textContent += ${JSON.stringify(freedomCss)};
+            style.textContent += ${JSON.stringify(freedomCss + '\n' + assistantCss)};
             ${tabs}
             initTabs();
             ${freedomSource}
+            ${assistantSource}
             document.querySelectorAll('.modal-overlay').forEach(node => node.classList.remove('active'));
             var handleUser;
             var store = new Map();
@@ -166,8 +169,15 @@ const schedule=[['07:00–07:15','Wake up']];
             var db = { collection: ref, runTransaction: callback => callback({
                 get: doc => doc.get(), set: (doc, record) => store.set(doc.path, record)
             }) };
-            ProjectFreedom.mount({ onIdTokenChanged: callback => { handleUser = callback; } },
-                async () => ({ db, close: async () => { closures++; } }));
+            var freedom = ProjectFreedom.mount({ onIdTokenChanged: callback => { handleUser = callback; } },
+                async () => ({ db, close: async () => { closures++; } }), () => assistant?.refreshFreedom());
+            var assistant = new FlowHubAssistant({
+                getTasks: () => [],
+                getFreedomToday: uid => freedom.assistantToday(uid),
+                setFreedomQuest: (uid, day, id, done) => freedom.setAssistantQuest(uid, day, id, done),
+                openFreedomToday: uid => freedom.openToday(uid)
+            });
+            assistant.user = { uid: 'allowed' };
         `);
         assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() => document.getElementById('tab-freedom').hidden)`), true);
         assert.equal(await evaluate(`(async () => {
@@ -194,6 +204,13 @@ const schedule=[['07:00–07:15','Wake up']];
         })()`), true, 'Completes a source quest and autosaves an explicit zero');
         for (const width of [320, 390, 1440]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
+            assert.equal(await evaluate(`(function() {
+                var tab = document.getElementById('tab-freedom');
+                var panel = document.getElementById('freedom-section');
+                var visible = Array.from(document.querySelectorAll('.tab-nav .tab-btn')).filter(node => node.getClientRects().length);
+                tab.click();
+                return visible.length === 5 && !panel.hidden && tab.tabIndex === 0 && !document.getElementById('habits-section');
+            })()`), true, `Freedom uses the correct navigation at ${width}px`);
             for (const view of ['today', 'week', 'plan', 'journal']) {
                 assert.equal(await evaluate(`(function() {
                     document.querySelector('[data-freedom-focus="${view}"]').click();
@@ -203,10 +220,31 @@ const schedule=[['07:00–07:15','Wake up']];
                 })()`), true, `${view} fits at ${width}px`);
             }
         }
+        assert.equal(await evaluate(`(async () => {
+            assistant.open();
+            var toggle = document.querySelector('#assistant-freedom-tasks input');
+            if (!toggle?.checked || !document.getElementById('assistant-freedom-checkin').textContent.includes('Ngủ 0 giờ')) return false;
+            toggle.click();
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (freedom.assistantToday('allowed').tasks[0].done) return false;
+            assistant.show('chat');
+            var source = document.getElementById('assistant-source');
+            source.value = 'freedom';
+            source.dispatchEvent(new Event('change'));
+            if (!document.getElementById('assistant-attachment').hidden) return false;
+            var item = document.getElementById('assistant-item');
+            item.value = 'checkin';
+            item.dispatchEvent(new Event('change'));
+            return document.getElementById('assistant-excerpt').value.includes('Ngủ 0 giờ') &&
+                !document.getElementById('assistant-freedom-source').hidden;
+        })()`), true, 'Assistant reads and writes the same Daily Quest and previews only the selected check-in');
         assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() =>
             document.getElementById('tab-freedom').hidden && document.getElementById('freedom-section').childElementCount === 0 &&
-            listeners.size === 0 && closures === 3)`), true, 'Switching accounts clears the private session');
-        console.log('Project Freedom browser checks passed: account isolation, source HTML import, autosave and four responsive screens.');
+            document.getElementById('assistant-freedom').hidden && document.getElementById('assistant-freedom-source').hidden &&
+            document.getElementById('assistant-excerpt').value === '' &&
+            document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 4 && listeners.size === 0 && closures === 3)`), true,
+        'Switching accounts hides Freedom and clears its attachment');
+        console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
     } finally {
         if (socket) socket.close();
         browser.kill();

@@ -48,6 +48,28 @@
         return node;
     }
 
+    function freedomCheckin(data) {
+        return [
+            data.sleep == null ? '' : 'Ngủ ' + data.sleep + ' giờ',
+            data.mood == null ? '' : 'Tâm trạng ' + data.mood + '/5'
+        ].filter(Boolean);
+    }
+
+    function freedomAttachment(data, item) {
+        if (!data?.ready) return '';
+        const title = 'Project Freedom · ' + data.day;
+        if (item === 'quests') {
+            return [title, data.points + '/' + data.maximum + ' XP' + (data.rest ? ' · Recovery' : ''),
+                ...data.tasks.map(task => (task.done ? '[x] ' : '[ ] ') + task.title)].join('\n');
+        }
+        if (item === 'checkin') {
+            const details = freedomCheckin(data);
+            if (data.note) details.push(data.note);
+            return details.length ? [title + ' · Check-in', ...details].join('\n') : '';
+        }
+        return '';
+    }
+
     function promptContents(turns, question, attachment) {
         // Send previous dialogue, but only attach FlowHub data explicitly selected for this turn.
         const contents = turns.slice(-6).flatMap(({ question, reply }) => [
@@ -151,9 +173,10 @@
             });
             this.viewButtons.forEach(node => node.addEventListener('click', () => this.show(node.dataset.assistantView)));
             ui['quick-note'].addEventListener('click', () => this.openNote());
-            ui['open-habits'].addEventListener('click', () => {
+            ui['open-freedom'].addEventListener('click', () => {
+                if (!this.getFreedomToday()) return;
                 this.close();
-                this.app.openTodayHabits();
+                this.app.openFreedomToday(this.user.uid);
             });
             ui.settings.addEventListener('click', () => {
                 this.close();
@@ -190,7 +213,7 @@
             });
             window.addEventListener('focus', () => {
                 this.refreshTasks();
-                this.refreshHabits();
+                this.refreshFreedom();
             });
         }
 
@@ -280,7 +303,7 @@
         open() {
             if (!this.user) return;
             this.refreshTasks(true);
-            this.refreshHabits(true);
+            this.refreshFreedom();
             this.ui.overlay.classList.add('active');
             this.ui.open.setAttribute('aria-expanded', 'true');
         }
@@ -296,8 +319,8 @@
             this.viewButtons.forEach(node => node.setAttribute('aria-pressed', String(node.dataset.assistantView === view)));
             if (view === 'today') {
                 this.refreshTasks();
-                this.refreshHabits();
             } else this.scrollChat();
+            this.refreshFreedom();
         }
 
         openNote(text) {
@@ -331,22 +354,57 @@
             if (!list.childElementCount) list.append(element('p', 'Bạn chưa có việc đến hạn hoặc lịch nhắc hôm nay.'));
         }
 
-        refreshHabits(force = false) {
-            if (!this.user || (!force && (!this.ui.overlay.classList.contains('active') || this.ui.today.hidden))) return;
-            const habits = this.app.getTodayHabits();
-            const list = this.ui.habits;
-            if (!habits?.length) {
-                list.replaceChildren(element('p', habits ? 'Bạn không còn thói quen nào cần làm hôm nay.' : 'Đang tải tiến độ thói quen…'));
+        getFreedomToday() {
+            return this.user ? this.app.getFreedomToday?.(this.user.uid) : null;
+        }
+
+        refreshFreedom() {
+            const data = this.getFreedomToday();
+            const ui = this.ui;
+            const freedomSelected = ui.source.value === 'freedom';
+            ui.freedom.hidden = !data;
+            ui['freedom-source'].hidden = !data?.ready;
+            ui['freedom-source'].disabled = !data?.ready;
+            const list = ui['freedom-tasks'];
+            const focus = list.contains(document.activeElement) ? document.activeElement.dataset.freedomQuest : null;
+            list.replaceChildren();
+            ui['freedom-progress'].textContent = '';
+            ui['freedom-checkin'].textContent = '';
+            if (!data?.ready && freedomSelected) this.clearAttachment();
+            if (!data) {
+                ui['freedom-status'].textContent = '';
                 return;
             }
-            const items = element('ul', '', 'assistant-habit-list');
-            for (const habit of habits) {
-                const row = element('li');
-                row.append(element('span', habit.title));
-                if (habit.progress) row.append(element('span', habit.progress, 'assistant-habit-progress'));
-                items.append(row);
+            if (!data.ready) {
+                ui['freedom-progress'].textContent = data.hasPlan ? 'Đang tải tiến độ…' : 'Mở Freedom để nạp kế hoạch.';
+                return;
             }
-            list.replaceChildren(items);
+            ui['freedom-progress'].textContent = data.points + '/' + data.maximum + ' XP' + (data.rest ? ' · Recovery' : '');
+            const checkin = freedomCheckin(data);
+            ui['freedom-checkin'].textContent = checkin.length ? checkin.join(' · ') :
+                (data.note ? 'Đã lưu ghi chú check-in.' : 'Chưa check-in hôm nay.');
+            for (const task of data.tasks) {
+                const row = element('li');
+                const label = element('label');
+                const toggle = element('input');
+                toggle.type = 'checkbox';
+                toggle.checked = task.done;
+                toggle.dataset.freedomQuest = task.index;
+                toggle.addEventListener('change', async () => {
+                    const user = this.user;
+                    if (!user) return;
+                    toggle.disabled = true;
+                    ui['freedom-status'].textContent = 'Đang đồng bộ…';
+                    const saved = await this.app.setFreedomQuest(user.uid, data.day, task.index, toggle.checked);
+                    if (this.user !== user) return;
+                    this.refreshFreedom();
+                    ui['freedom-status'].textContent = saved ? 'Đã cập nhật Freedom.' : 'Chưa lưu được. Hãy thử lại.';
+                });
+                label.append(toggle, ' ' + task.title);
+                row.append(label, element('span', '+' + task.xp + ' XP', 'assistant-freedom-xp'));
+                list.append(row);
+                if (focus === toggle.dataset.freedomQuest) toggle.focus({ preventScroll: true });
+            }
         }
 
         suggestNext() {
@@ -429,20 +487,19 @@
             const ui = this.ui;
             const source = ui.source.value;
             ui.item.replaceChildren(new Option('Chọn mục', ''));
-            ui.item.hidden = !source || source === 'habit';
+            ui.item.hidden = !source;
             ui['item-label'].hidden = ui.item.hidden;
             ui['attach-status'].textContent = '';
             if (!source) return;
-            if (source === 'habit') {
-                const summary = this.habitSummary();
-                if (!summary) ui['attach-status'].textContent = 'Chưa có thói quen để tóm tắt.';
-                else if (ui.attachment.hidden) this.setAttachment(summary);
-                return;
-            }
             const sources = {
                 task: () => this.app.getTasks().filter(task => !task.completed).map(task => [task.id, task.text]),
                 note: () => this.app.getNotes().map(note => [note.id, note.title || 'Ghi chú không tiêu đề']),
-                checkin: () => this.checkins.filter(entry => energy[entry.energy]).map(entry => [entry.day, entry.day])
+                checkin: () => this.checkins.filter(entry => energy[entry.energy]).map(entry => [entry.day, entry.day]),
+                freedom: () => {
+                    const data = this.getFreedomToday();
+                    return [['quests', 'Daily Quest và XP hôm nay'], ['checkin', 'Check-in hôm nay']]
+                        .filter(([id]) => freedomAttachment(data, id));
+                }
             };
             const entries = sources[source]();
             for (const [id, label] of entries) ui.item.add(new Option(label, id));
@@ -451,7 +508,10 @@
 
         chooseAttachment() {
             const id = this.ui.item.value;
-            if (!id) return;
+            if (!id) {
+                this.setAttachment('');
+                return;
+            }
             switch (this.ui.source.value) {
                 case 'task': {
                     const task = this.app.getTasks().find(item => item.id === id);
@@ -476,24 +536,10 @@
                     if (entry) this.setAttachment(this.checkinText(entry));
                     break;
                 }
+                case 'freedom':
+                    this.setAttachment(freedomAttachment(this.getFreedomToday(), id));
+                    break;
             }
-        }
-
-        habitSummary() {
-            const habits = this.app.getHabits().filter(habit => habit.active !== false);
-            if (!habits.length) return '';
-            const logs = this.app.getHabitLogs();
-            const date = new Date();
-            const days = Array.from({ length: 7 }, (_, offset) => {
-                const day = new Date(date);
-                day.setDate(date.getDate() - offset);
-                return dayKey(day);
-            });
-            const lines = habits.map(habit => {
-                const count = days.filter(day => logs[day.slice(0, 7)]?.days?.[day]?.[habit.id]?.completed).length;
-                return habit.title + ': hoàn thành ' + count + '/7 ngày';
-            });
-            return ['Thói quen trong 7 ngày gần nhất', ...lines].join('\n');
         }
 
         setAttachment(text) {
@@ -692,6 +738,6 @@
         }
     }
 
-    if (typeof module === 'object' && module.exports) module.exports = { todayTasks, promptContents, parseGeminiReply };
+    if (typeof module === 'object' && module.exports) module.exports = { todayTasks, promptContents, parseGeminiReply, freedomAttachment };
     else window.FlowHubAssistant = FlowHubAssistant;
 })();

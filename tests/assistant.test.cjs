@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { todayTasks, promptContents, parseGeminiReply } = require('../assistant.js');
+const { todayTasks, promptContents, parseGeminiReply, freedomAttachment } = require('../assistant.js');
 
 test('Today groups unfinished tasks once and orders their local dates', () => {
     const now = new Date(2026, 10, 14, 12);
@@ -40,4 +40,17 @@ test('Only usable Gemini plans become task suggestions', () => {
     })), { reply, plan: { title: 'Làm website', steps: ['Chọn nội dung', 'Dựng trang'] } });
     assert.deepEqual(parseGeminiReply(JSON.stringify({ reply, plan: { title: 'Làm website', steps: [] } })), { reply });
     assert.deepEqual(parseGeminiReply('Câu trả lời thông thường'), { reply: 'Câu trả lời thông thường' });
+});
+
+test('Freedom allows explicit task or check-in attachments and keeps private fields separate', () => {
+    const data = { ready: true, day: '2027-01-03', points: 15, maximum: 70, rest: true,
+        tasks: [{ title: 'Vận động', done: true }], sleep: 0, mood: 2, note: 'Ghi chú riêng' };
+    const tasks = freedomAttachment(data, 'quests');
+    assert.match(tasks, /15\/70 XP · Recovery\n\[x\] Vận động/);
+    assert.doesNotMatch(tasks, /Ngủ|Tâm trạng|Ghi chú riêng/);
+    const checkin = freedomAttachment(data, 'checkin');
+    assert.match(checkin, /Ngủ 0 giờ\nTâm trạng 2\/5\nGhi chú riêng/);
+    assert.doesNotMatch(checkin, /Vận động/);
+    assert.equal(freedomAttachment(null, 'checkin'), '');
+    assert.equal(freedomAttachment(data, ''), '');
 });
