@@ -1,0 +1,63 @@
+#tab-lifeos[hidden] { display: none; }
+
+.lifeos {
+    max-width: 62rem;
+    margin-inline: auto;
+    padding: clamp(0.75rem, 3vw, 1.5rem);
+    color: var(--text-primary);
+}
+
+.lifeos h2 { margin: 0 0 0.75rem; }
+.lifeos h3, .lifeos p, .lifeos dl { margin: 0; }
+.lifeos p, .lifeos li { line-height: 1.5; overflow-wrap: anywhere; }
+.lifeos ul { padding-inline-start: 1.25rem; }
+.lifeos-layout, .lifeos-list, .lifeos-card, .lifeos-form { display: grid; gap: 0.75rem; min-width: 0; }
+.lifeos-card {
+    padding: clamp(0.8rem, 3vw, 1.25rem);
+    background: var(--surface-raised);
+    border: 1px solid var(--glass-border);
+    border-radius: 0.85rem;
+}
+
+.lifeos-card summary { min-height: 2.75rem; cursor: pointer; font-weight: 650; }
+.lifeos-card[open] > summary { margin-bottom: 0.75rem; }
+.lifeos-card > :is(form, details, ul, div) + :is(form, details, ul, div) { margin-top: 0.5rem; }
+.lifeos-row { display: flex; align-items: end; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
+.lifeos-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; }
+.lifeos label { display: grid; gap: 0.35rem; min-width: 0; font-size: 0.95rem; }
+.lifeos label:has(textarea) { grid-column: 1 / -1; }
+.lifeos .lifeos-check { display: flex; align-items: center; min-height: 2.75rem; }
+.lifeos input[type='checkbox'] { width: 1rem; height: 1rem; margin: 0 0.25rem 0 0; }
+.lifeos input, .lifeos select, .lifeos textarea, .lifeos button {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 0.6rem;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.lifeos input[type='checkbox'] { min-height: 0; }
+.lifeos input:not([type='checkbox']), .lifeos select, .lifeos textarea { width: 100%; }
+.lifeos textarea { resize: vertical; }
+.lifeos button { cursor: pointer; }
+.lifeos button:disabled { opacity: 0.55; cursor: wait; }
+.lifeos button[aria-pressed='true'], .lifeos .lifeos-primary {
+    background: #6132bc;
+    color: white;
+}
+
+.lifeos :is(button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+.lifeos .lifeos-status { margin-block: 0.6rem; color: var(--text-secondary); }
+.lifeos .lifeos-status:empty { display: none; }
+.lifeos .lifeos-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0.75rem; }
+.lifeos dt { color: var(--text-secondary); }
+.lifeos dd { margin: 0.25rem 0 0; font-weight: 650; }
+.lifeos-trends { max-height: 20rem; overflow: auto; }
+.lifeos-trends meter { width: min(8rem, 42%); }
+.lifeos-prewrap { white-space: pre-wrap; }

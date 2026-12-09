@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>QuangPM - All in One App</title>
+    <link rel="stylesheet" href="lifeos.css?v=1">
     <meta name="description" content="Pomodoro Timer, To-do List & Quick Notes - All in One Productivity App by QuangPM">
     <script>
         // Apply the saved theme before styles render to avoid a bright/dark flash.
@@ -201,8 +202,13 @@
                     </span>
                     <span class="tab-label" data-i18n="habitsTab">Habits</span>
                 </button>
+                <button class="tab-btn" type="button" data-tab="lifeos" role="tab" id="tab-lifeos" aria-selected="false" aria-controls="lifeos-section" tabindex="-1" hidden>
+                    <span class="tab-label">LifeOS</span>
+                </button>
             </nav>
         </header>
+
+        <section id="lifeos-section" class="section lifeos" role="tabpanel" aria-labelledby="tab-lifeos" tabindex="0" hidden></section>
 
         <!-- Focus Room -->
         <section id="pomodoro-section" class="section active focus-room" role="tabpanel" aria-labelledby="tab-pomodoro" tabindex="0">
@@ -1497,7 +1503,9 @@
     <script src="assistant.js?v=3"></script>
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=7"></script>
-    <script src="app.js?v=2.28"></script>
+    <script src="lifeos-model.js?v=1"></script>
+    <script src="lifeos.js?v=1"></script>
+    <script src="app.js?v=2.29"></script>
 
     <!-- Register Service Worker for PWA -->
     <script>

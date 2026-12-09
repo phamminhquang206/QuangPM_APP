@@ -1,9 +1,12 @@
-const CACHE_NAME = 'quangpm-app-v89';
+const CACHE_NAME = 'quangpm-app-v90';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css?v=2.34',
-  './app.js?v=2.28',
+  './app.js?v=2.29',
+  './lifeos.css?v=1',
+  './lifeos-model.js?v=1',
+  './lifeos.js?v=1',
   './focus-room.css?v=9',
   './focus-room-art.js?v=19',
   './focus-room.js?v=7',
