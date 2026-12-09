@@ -20,10 +20,6 @@ const sanitizerStart = source.indexOf('    function sanitizeNoteHtml(');
 const sanitizer = source.slice(sanitizerStart, source.indexOf('\n    }', sanitizerStart) + 6);
 const authStart = source.indexOf('        var accountMenu =');
 const authMenu = source.slice(authStart, source.indexOf('        // Google login', authStart));
-const tabsStart = source.indexOf('    function initTabs()');
-const tabs = source.slice(tabsStart, source.indexOf('    // =========================================================', tabsStart));
-const lifeos = ['lifeos-model.js', 'lifeos.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
-const lifeosCss = fs.readFileSync(path.join(root, 'lifeos.css'), 'utf8');
 
 (async () => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'flowhub-ui-test-'));
@@ -123,72 +119,6 @@ const lifeosCss = fs.readFileSync(path.join(root, 'lifeos.css'), 'utf8');
             }
         }
         console.log('Browser checks passed: nested note edits/save/reopen and account menu visibility at 1440, 390 and 320px, light and dark.');
-        await evaluate(`
-            style.textContent += ${JSON.stringify(lifeosCss)};
-            ${tabs}
-            initTabs();
-            ${lifeos}
-            var onUser;
-            var auth = { onIdTokenChanged: callback => { onUser = callback; } };
-            var records = new Map();
-            var observer;
-            var current = { metadata: { fromCache: false, hasPendingWrites: false }, docs: [] };
-            var clearCount = 0;
-            var closedSessions = 0;
-            function ref(path) {
-                return {
-                    doc: part => ref(path + '/' + part), collection: part => ref(path + '/' + part),
-                    get: options => path === 'lifeosAccess/allowed' && options.source === 'server' ?
-                        Promise.resolve({ exists: false }) : Promise.reject({ code: 'permission-denied' }),
-                    onSnapshot: (options, callback) => {
-                        if (path.endsWith('/records')) { observer = callback; callback(current); }
-                        else if (path.endsWith('/todos')) callback({ data: () => ({ items: [] }) });
-                        else callback({ docs: [] });
-                        return () => { clearCount++; };
-                    },
-                    set: async (value, { merge }) => {
-                        var id = path.split('/').at(-1);
-                        records.set(id, merge ? { ...records.get(id), ...value } : value);
-                        current.docs = [...records].map(([key, data]) => ({ id: key, data: () => data }));
-                        observer(current);
-                    }
-                };
-            }
-            var db = { collection: ref };
-            LifeOS.mount({ auth, db, connect: async () => ({ db, close: async () => { closedSessions++; } }) });
-            document.querySelectorAll('.modal-overlay').forEach(node => node.classList.remove('active'));
-        `);
-        assert.equal(await evaluate(`onUser({ uid: 'other', emailVerified: true }).then(() =>
-            document.getElementById('tab-lifeos').hidden)`), true, 'An unlisted account cannot open LifeOS');
-        assert.equal(await evaluate(`onUser({ uid: 'allowed', emailVerified: true }).then(() => {
-            document.getElementById('tab-lifeos').click();
-            return !document.getElementById('lifeos-section').hidden && !!document.querySelector('#lifeos-section input[name=bed]');
-        })`), true, 'The permitted account opens Today');
-        assert.equal(await evaluate(`(async () => {
-            var input = document.querySelector('#lifeos-section input[name=studyMinutes]');
-            input.focus(); input.value = '0'; input.dispatchEvent(new Event('input', { bubbles: true }));
-            await new Promise(resolve => setTimeout(resolve, 900));
-            input.blur();
-            var log = [...records.values()].find(record => record.type === 'log');
-            return log.studyMinutes === 0;
-        })()`), true, 'Check-in autosave preserves an entered zero');
-        for (const width of [320, 390, 1440]) {
-            await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
-            for (const view of ['today', 'plan', 'review', 'journal', 'settings']) {
-                assert.equal(await evaluate(`(function() {
-                    document.querySelector('[data-lifeos-focus="${view}"]').click();
-                    var section = document.getElementById('lifeos-section');
-                    var nav = document.querySelector('.tab-nav');
-                    return section.scrollWidth <= section.clientWidth + 1 && nav.scrollWidth <= nav.clientWidth + 1;
-                })()`), true, `${view} fits at ${width}px`);
-            }
-        }
-        assert.equal(await evaluate(`onUser({ uid: 'other', emailVerified: true }).then(() => {
-            var section = document.getElementById('lifeos-section');
-            return section.hidden && section.childElementCount === 0 && clearCount === 3 && closedSessions === 1 &&
-                document.getElementById('tab-pomodoro').getAttribute('aria-selected') === 'true';
-        })`), true, 'Account switching clears LifeOS and returns to Pomodoro');
-        console.log('LifeOS browser checks passed: access gate, account switch, autosave and responsive layouts.');
     } finally {
         if (socket) socket.close();
         browser.kill();

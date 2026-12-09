@@ -811,7 +811,6 @@
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         function activateTab(btn, moveFocus) {
-            if (btn.hidden) return;
             var tab = btn.getAttribute('data-tab');
             var targetSection = document.getElementById(tab + '-section');
             if (!targetSection) return;
@@ -847,24 +846,23 @@
             });
 
             btn.addEventListener('keydown', function (event) {
-                var visibleTabs = Array.from(tabBtns).filter(function (item) { return !item.hidden; });
-                var currentIndex = visibleTabs.indexOf(btn);
+                var currentIndex = Array.prototype.indexOf.call(tabBtns, btn);
                 var nextIndex = currentIndex;
 
                 if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                    nextIndex = (currentIndex + 1) % visibleTabs.length;
+                    nextIndex = (currentIndex + 1) % tabBtns.length;
                 } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                    nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
+                    nextIndex = (currentIndex - 1 + tabBtns.length) % tabBtns.length;
                 } else if (event.key === 'Home') {
                     nextIndex = 0;
                 } else if (event.key === 'End') {
-                    nextIndex = visibleTabs.length - 1;
+                    nextIndex = tabBtns.length - 1;
                 } else {
                     return;
                 }
 
                 event.preventDefault();
-                activateTab(visibleTabs[nextIndex], true);
+                activateTab(tabBtns[nextIndex], true);
             });
         });
     }
@@ -6663,25 +6661,6 @@
         window.__todoApp = new TodoList();
         window.__noteApp = new NoteApp();
         window.__habitApp = new HabitApp();
-        if (window.LifeOS) {
-            window.LifeOS.mount({
-                auth: auth,
-                db: db,
-                connect: async function (user, generation) {
-                    // Private LifeOS data is cached only in memory for this sign-in.
-                    var session = firebase.initializeApp(db.app.options, 'lifeos-' + generation);
-                    try {
-                        var sessionAuth = session.auth();
-                        await sessionAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
-                        await sessionAuth.updateCurrentUser(user);
-                        return { db: session.firestore(), close: function () { return session.delete(); } };
-                    } catch (error) {
-                        await session.delete();
-                        throw error;
-                    }
-                }
-            });
-        }
         window.__assistantApp = new window.FlowHubAssistant({
             db: db,
             getTasks: function () { return window.__todoApp.tasks; },

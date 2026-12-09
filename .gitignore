@@ -8,7 +8,3 @@ Thumbs.db
 
 # Firebase (local cache)
 .firebase/
-functions/node_modules/
-functions/.env*
-functions/.secret.local
-/LifeOS_Project_Freedom_2027.md
