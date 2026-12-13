@@ -193,12 +193,16 @@
         return node;
     }
 
-    function meter(done, max, label) {
+    function meter(done, max, label, suffix = '') {
         const progress = element('progress');
         progress.max = max || 1;
         progress.value = done;
-        progress.setAttribute('aria-label', label);
-        return stack(element('strong', label), progress);
+        progress.setAttribute('aria-label', [label, suffix].filter(Boolean).join(' '));
+        const value = element('strong', label, 'freedom-meter-value');
+        if (suffix) value.append(element('span', suffix));
+        const node = element('div', null, 'freedom-meter');
+        node.append(value, progress);
+        return node;
     }
 
     function pairs(rows) {
@@ -427,7 +431,8 @@
             const openFolds = new Set(Array.from(this.panel.querySelectorAll('details[open]')).map(node => node.firstChild.textContent));
             this.statusNode = element('p', this.message, 'freedom-status');
             this.statusNode.setAttribute('role', 'status');
-            const header = element('h2', 'Project Freedom 2027');
+            const header = element('header', null, 'freedom-header');
+            header.append(element('h2', 'Project Freedom 2027'));
             if (!this.plan) {
                 this.panel.replaceChildren(header, box('Mở kế hoạch của bạn',
                     field('Chọn Project_Freedom_2027_Plan.html', null, 'file', file => this.importPlan(file), { accept: '.html,.htm' })),
@@ -435,8 +440,9 @@
                 return;
             }
             const nav = tabs(screens, this.view, selected => { this.view = selected; this.render(); }, 'Project Freedom');
+            header.append(nav);
             const content = this.loaded ? this[this.view + 'View']() : element('p', 'Đang tải tiến độ…');
-            this.panel.replaceChildren(header, nav, this.statusNode, content);
+            this.panel.replaceChildren(header, this.statusNode, content);
             for (const node of this.panel.querySelectorAll('details')) {
                 if (openFolds.has(node.firstChild.textContent)) node.open = true;
             }
@@ -444,9 +450,12 @@
                 .find(node => node.dataset.freedomFocus === focus)?.focus({ preventScroll: true });
         }
 
-        dateControl(value, update, label) {
-            const picker = field(label, value, 'date', day => { if (validDay(day)) { update(day); this.render(); } });
-            return picker;
+        dateControl(value, update, label, resetLabel) {
+            const change = day => { if (validDay(day)) { update(day); this.render(); } };
+            const node = element('div', null, 'freedom-date');
+            node.append(field(label, value, 'date', change));
+            if (resetLabel) node.append(button(resetLabel, () => change(today())));
+            return node;
         }
 
         todayView() {
@@ -455,21 +464,34 @@
             const write = fields => this.save('days', day, fields);
             const rest = data.rest ?? [0, 6].includes(weekday(day));
             const [points, max] = dayScore(this.plan.daily, data, day);
-            const list = dailyQuests(this.plan, day, data).map(({ title, xp, index, done, off }) =>
-                field(title + (off ? ' · Không áp dụng' : ' · +' + xp + ' XP'), done,
-                    'checkbox', value => write({ done: { [index]: value } }), off ? { disabled: '' } : {}));
+            const quests = element('div', null, 'freedom-quests');
+            for (const { title, xp, index, done, off } of dailyQuests(this.plan, day, data)) {
+                const quest = field('', done, 'checkbox', value => write({ done: { [index]: value } }),
+                    off ? { disabled: '' } : {});
+                quest.firstChild.dataset.freedomFocus = 'quest:' + index;
+                quest.append(element('span', title, 'freedom-quest-title'),
+                    element('span', off ? 'Không áp dụng' : '+' + xp + ' XP', 'freedom-quest-xp'));
+                quests.append(quest);
+            }
+            const recovery = field('Ngày nghỉ', rest, 'checkbox', value => write({ rest: value }));
+            recovery.classList.add('freedom-recovery');
+            const progress = box('Tiến độ trong ngày', meter(points, max, String(points), '/ ' + max + ' XP'));
+            progress.classList.add('freedom-progress');
+            const overview = element('div', null, 'freedom-overview');
+            overview.append(progress, this.dateControl(day, value => { this.day = value; }, 'Ngày theo dõi',
+                day === today() ? '' : 'Về hôm nay'));
             const schedule = this.plan.reference.day;
-            return stack(this.dateControl(day, value => { this.day = value; }, 'Ngày theo dõi'),
-                ...(day === today() ? [] : [button('Về hôm nay', () => { this.day = today(); this.render(); })]),
-                box('Daily Quest', meter(points, max, points + ' / ' + max + ' XP'),
-                    field('Ngày nghỉ / Recovery', rest, 'checkbox', value => write({ rest: value })), ...list,
-                    ...this.plan.reference.quest.notes.slice(0, 1).map(text => element('p', text))),
-                box('Check-in', field('Tâm trạng', data.mood, 'select', mood => write({ mood: numberInRange(mood, 1, 5) }),
+            const checkIn = box('Check-in', field('Tâm trạng', data.mood, 'select', mood => write({ mood: numberInRange(mood, 1, 5) }),
                     { options: { '': 'Chưa ghi nhận', 1: '1 — Rất thấp', 2: '2 — Thấp', 3: '3 — Bình thường', 4: '4 — Tốt', 5: '5 — Rất tốt' } }),
                 field('Số giờ ngủ', data.sleep, 'number', sleep => write({ sleep: numberInRange(sleep, 0, 24) }),
                     { min: 0, max: 24, step: 0.25 }),
-                field('Hôm nay có điều gì đáng nhớ?', data.note, 'textarea', note => write({ note }), { rows: 3 })),
-                fold('Lịch ngày làm việc', pairs(schedule.tiles), pairs(this.plan.schedule), ...references(schedule)));
+                field('Hôm nay có điều gì đáng nhớ?', data.note, 'textarea', note => write({ note }), { rows: 3 }));
+            const cards = element('div', null, 'freedom-columns');
+            cards.append(
+                box('Nhiệm vụ trong ngày', recovery, quests,
+                    ...this.plan.reference.quest.notes.slice(0, 1).map(text => element('p', text, 'freedom-hint'))),
+                stack(checkIn, fold('Lịch ngày làm việc', pairs(schedule.tiles), pairs(this.plan.schedule), ...references(schedule))));
+            return stack(overview, cards);
         }
 
         weekView() {
@@ -482,13 +504,15 @@
             const targets = this.plan.week.map(([title, target], index) => field(title + ' · mục tiêu ' + target + ' phút',
                 record.mins?.[index], 'number', value => write({ mins: { [index]: numberInRange(value, 0, Number.MAX_SAFE_INTEGER) } }),
                 { min: 0, step: 1 }));
-            return stack(this.dateControl(this.weekDay, day => { this.weekDay = day; }, 'Chọn ngày trong tuần'),
-                ...(key === monday(today()) ? [] : [button('Về tuần này', () => { this.weekDay = today(); this.render(); })]),
+            const cards = element('div', null, 'freedom-columns');
+            cards.append(
                 box(display(key) + ' – ' + display(shift(key, 6)), meter(percent, 100, 'Tiến độ thời lượng · ' + percent + '%'), ...targets),
-                box('Tổng kết tuần', ...[['win', 'Thành quả trong tuần'], ['problem', 'Điều cần cải thiện'],
+                stack(box('Tổng kết tuần', ...[['win', 'Thành quả trong tuần'], ['problem', 'Điều cần cải thiện'],
                     ['next', 'Nhiệm vụ quan trọng nhất tuần tới']].map(([id, title]) =>
                     field(title, record[id], 'textarea', value => write({ [id]: value }), { rows: 3 }))),
-                fold('Lịch sáng và tối', ...references(this.plan.reference.week)));
+                fold('Lịch sáng và tối', ...references(this.plan.reference.week))));
+            return stack(this.dateControl(this.weekDay, day => { this.weekDay = day; }, 'Chọn ngày trong tuần',
+                key === monday(today()) ? '' : 'Về tuần này'), cards);
         }
 
         planView() {
