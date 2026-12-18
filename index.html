@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.40">
+    <link rel="stylesheet" href="style.css?v=2.41">
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=4">
@@ -106,18 +106,26 @@
         <!-- Header -->
         <header class="app-header">
             <div class="header-top">
-                <h1 class="brand-heading">
-                    <button class="brand-group" type="button" id="btn-app-reload" title="Tải lại trang (F5)" aria-label="FlowHub – Tải lại trang (F5)">
-                        <span class="brand-mark" aria-hidden="true">
-                            <svg class="app-shell-icon brand-symbol" viewBox="0 0 24 24" fill="none">
-                                <path class="brand-symbol-flow" d="M12 12C9.2 12 7.3 10.8 6 8.5M12 12C13.3 9.5 15.3 8.1 18.1 8M12 12C13.8 14.3 14.2 16.8 13 19.3" />
-                                <circle class="brand-symbol-node" cx="12" cy="12" r="1.55" />
-                            </svg>
-                        </span>
-                        <span class="app-title">FlowHub</span>
-                        <span class="app-version">v1.5</span>
+                <div class="brand-controls">
+                    <h1 class="brand-heading">
+                        <button class="brand-group" type="button" id="btn-app-reload" title="Tải lại trang (F5)" aria-label="FlowHub – Tải lại trang (F5)">
+                            <span class="brand-mark" aria-hidden="true">
+                                <svg class="app-shell-icon brand-symbol" viewBox="0 0 24 24" fill="none">
+                                    <path class="brand-symbol-flow" d="M12 12C9.2 12 7.3 10.8 6 8.5M12 12C13.3 9.5 15.3 8.1 18.1 8M12 12C13.8 14.3 14.2 16.8 13 19.3" />
+                                    <circle class="brand-symbol-node" cx="12" cy="12" r="1.55" />
+                                </svg>
+                            </span>
+                            <span class="app-title">FlowHub</span>
+                            <span class="app-version">v1.5</span>
+                        </button>
+                    </h1>
+                    <button type="button" id="sidebar-toggle" aria-controls="main-tabs" aria-expanded="true" aria-label="Thu gọn thanh bên" title="Thu gọn thanh bên">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="3"/>
+                            <path d="M9 4v16m7-11-3 3 3 3"/>
+                        </svg>
                     </button>
-                </h1>
+                </div>
                 <div class="header-actions">
                     <button class="assistant-launch" id="assistant-open" type="button" aria-haspopup="dialog" aria-controls="assistant-overlay" aria-expanded="false" aria-label="Trợ lý">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -152,7 +160,7 @@
                     </div>
                 </div>
             </div>
-            <nav class="tab-nav" role="tablist" aria-label="Khu vực chính">
+            <nav id="main-tabs" class="tab-nav" role="tablist" aria-label="Khu vực chính">
                 <button class="tab-btn active" data-tab="pomodoro" role="tab" id="tab-pomodoro" aria-selected="true" aria-controls="pomodoro-section" tabindex="0">
                     <span class="tab-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -347,10 +355,23 @@
 
         <!-- ===== TODO SECTION ===== -->
         <section id="todo-section" class="section" role="tabpanel" aria-labelledby="tab-todo" tabindex="0" hidden>
+            <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+                <symbol id="task-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+                <symbol id="task-list-icon" viewBox="0 0 24 24"><path d="m3 6 2 2 3-4m-5 9 2 2 3-4m3-5h10m-10 7h10M4 20h17"/></symbol>
+                <symbol id="task-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z"/></symbol>
+                <symbol id="task-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14m-9 4v7m4-7v7"/></symbol>
+            </svg>
+            <div class="todo-heading">
+                <h2 data-i18n="taskHeading">Công việc</h2>
+                <div class="todo-progress">
+                    <div class="todo-progress-label"><span data-i18n="todoProgress">Tiến độ</span><strong id="todo-percent"></strong></div>
+                    <div class="todo-track" aria-hidden="true"><div id="todo-fill"></div></div>
+                </div>
+            </div>
             <div class="card todo-input-card">
                 <div class="todo-input-group">
-                    <input type="text" id="todo-input" class="todo-input" data-i18n-placeholder="addTaskPlaceholder" placeholder="Thêm task mới..." autocomplete="off" />
-                    <button class="todo-date-toggle-btn" id="todo-date-toggle-btn" title="Chọn ngày" aria-label="Chọn ngày">📅</button>
+                    <input type="text" id="todo-input" class="todo-input" data-i18n-placeholder="addTaskPlaceholder" placeholder="Thêm công việc mới…" autocomplete="off" />
+                    <button class="todo-date-toggle-btn" id="todo-date-toggle-btn" title="Chọn ngày" aria-label="Chọn ngày"><svg class="task-icon" aria-hidden="true"><use href="#task-calendar"/></svg></button>
                     <button class="add-btn" id="btn-add-todo" data-i18n="addBtn">+ Thêm</button>
                 </div>
                 <div class="todo-dates-picker-row" id="todo-dates-picker-row" style="display: none;">
@@ -366,10 +387,6 @@
                 </div>
             </div>
             <div class="card todo-filter-card">
-                <div class="todo-progress">
-                    <div class="todo-progress-label"><span data-i18n="todoProgress">Tiến độ</span><strong id="todo-percent"></strong></div>
-                    <div class="todo-track" aria-hidden="true"><div id="todo-fill"></div></div>
-                </div>
                 <div class="filter-bar">
                     <button class="filter-btn active" data-filter="all" id="filter-all" data-i18n="filterAll">Tất cả</button>
                     <button class="filter-btn" data-filter="in-progress" id="filter-inprogress" data-i18n="filterInProgress">Đang làm</button>
@@ -377,12 +394,11 @@
                 </div>
             </div>
             <div class="card todo-list-card">
-                <h2 class="todo-list-title" id="todo-list-title"></h2>
                 <div class="todo-stats" id="todo-stats"></div>
                 <div class="todo-list" id="todo-list">
                     <div class="todo-empty" id="todo-empty">
                         <span class="empty-icon">📝</span>
-                        <p data-i18n="emptyTasks">Chưa có task nào</p>
+                        <p data-i18n="emptyTasks">Chưa có công việc nào</p>
                     </div>
                 </div>
             </div>
@@ -1183,7 +1199,7 @@
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=7"></script>
     <script src="freedom.js?v=5"></script>
-    <script src="app.js?v=2.35"></script>
+    <script src="app.js?v=2.36"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

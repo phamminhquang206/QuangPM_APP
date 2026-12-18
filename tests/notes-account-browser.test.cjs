@@ -229,6 +229,20 @@ const schedule=[['07:00–07:15','Wake up']];
                     rect('#room-focus-scene').right <= rect('#garden-focus-view .room-focus-panel').left &&
                     rect('#garden-action').bottom <= innerHeight;
             })()`), true, `Sidebar and focus controls fit at ${width}x${height}`);
+            assert.equal(await evaluate(`(function() {
+                const toggle = document.getElementById('sidebar-toggle');
+                const header = document.querySelector('.app-header');
+                const originalWidth = header.offsetWidth;
+                toggle.click();
+                const collapsed = header.offsetWidth < originalWidth && !toggle.textContent.trim() &&
+                    toggle.getAttribute('aria-expanded') === 'false' &&
+                    [...header.querySelectorAll('.tab-label, .app-title')].every(el => !el.getClientRects().length);
+                document.getElementById('tab-todo').click();
+                const cards = [...document.querySelectorAll('#todo-section > .card')];
+                const aligned = cards.every(card => card.offsetWidth === cards[0].offsetWidth && card.offsetWidth > 0);
+                toggle.click();
+                return collapsed && aligned && header.offsetWidth === originalWidth;
+            })()`), true, `Icon-only sidebar and aligned Todo cards at ${width}px`);
         }
         for (const width of [320, 390, 1440]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);

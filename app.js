@@ -18,7 +18,7 @@
             resume: '▶ Tiếp tục', completed: '🎉 Hoàn thành!',
             working: '🔥 Đang làm việc', breaking: '☕ Nghỉ ngơi',
             history: '📊 Lịch sử', noHistory: 'Chưa có lịch sử',
-            addTaskPlaceholder: 'Thêm task mới...', addBtn: '+ Thêm',
+            addTaskPlaceholder: 'Thêm công việc mới…', addBtn: '+ Thêm',
             startDate: 'Bắt đầu:', endDate: 'Kết thúc:',
             from: 'Từ', to: 'Đến',
             todayBadge: 'Hôm nay', overdueBadge: 'Quá hạn',
@@ -36,9 +36,9 @@
             confirmDeleteTaskMsg: 'Bạn có chắc chắn muốn xóa công việc này?',
             confirmDeleteSubtaskMsg: 'Bạn có chắc chắn muốn xóa việc con này?',
             confirmDeleteNotesMsg: 'Bạn có chắc chắn muốn xóa các ghi chú đã chọn?',
-            todoProgress: 'Tiến độ', allTasks: 'Tất cả công việc',
+            todoProgress: 'Tiến độ', taskHeading: 'Công việc', subtaskLabel: 'Việc con',
             filterAll: 'Tất cả', filterInProgress: 'Đang làm', filterCompleted: 'Hoàn thành',
-            emptyTasks: 'Chưa có task nào', noMatch: 'Không có task phù hợp',
+            emptyTasks: 'Chưa có công việc nào', noMatch: 'Không có công việc phù hợp',
             statsTemplate: '{ip} đang làm · {c} hoàn thành · {t} tổng',
             modeLabel30: '30 phút', modeLabel50: '50 phút',
             newNote: '+ Ghi chú mới', editNote: 'Sửa ghi chú',
@@ -207,7 +207,7 @@
             confirmDeleteTaskMsg: 'Are you sure you want to delete this task?',
             confirmDeleteSubtaskMsg: 'Are you sure you want to delete this subtask?',
             confirmDeleteNotesMsg: 'Are you sure you want to delete selected notes?',
-            todoProgress: 'Progress', allTasks: 'All tasks',
+            todoProgress: 'Progress', taskHeading: 'Tasks', subtaskLabel: 'Subtasks',
             filterAll: 'All', filterInProgress: 'In Progress', filterCompleted: 'Completed',
             emptyTasks: 'No tasks yet', noMatch: 'No matching tasks',
             statsTemplate: '{ip} in progress · {c} completed · {t} total',
@@ -716,6 +716,27 @@
     function initTabs() {
         var tabBtns = document.querySelectorAll('.tab-btn');
         var tabList = document.querySelector('.tab-nav');
+        var shell = document.getElementById('app-container');
+        var toggle = document.getElementById('sidebar-toggle');
+        var preference = 'flowhub_sidebar_collapsed';
+        function setCollapsed(collapsed) {
+            shell.classList.toggle('sidebar-collapsed', collapsed);
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+            toggle.title = collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên';
+            toggle.setAttribute('aria-label', toggle.title);
+        }
+        var initiallyCollapsed = false;
+        try { initiallyCollapsed = localStorage.getItem(preference) === 'true'; } catch (error) { /* Storage may be unavailable. */ }
+        setCollapsed(initiallyCollapsed);
+        toggle.addEventListener('click', function () {
+            var collapsed = !shell.classList.contains('sidebar-collapsed');
+            setCollapsed(collapsed);
+            try { localStorage.setItem(preference, String(collapsed)); } catch (error) { /* Keep the session setting. */ }
+        });
+        tabBtns.forEach(function (btn) {
+            btn.title = btn.querySelector('.tab-label').textContent;
+            btn.setAttribute('aria-label', btn.title);
+        });
         var sidebar = window.matchMedia('(min-width: 768px) and (orientation: landscape)');
         function syncTabOrientation() {
             tabList.setAttribute('aria-orientation', sidebar.matches ? 'vertical' : 'horizontal');
@@ -1964,6 +1985,10 @@
         return this.tasks;
     };
 
+    function taskIcon(name) {
+        return '<svg class="task-icon" aria-hidden="true"><use href="#task-' + name + '"/></svg>';
+    }
+
     TodoList.prototype._render = function () {
         var self = this;
         var activeSubtaskInput = this.listEl.querySelector('.subtask-edit-input:focus');
@@ -1981,10 +2006,6 @@
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-pressed', String(active));
             btn.dataset.count = counts[btn.dataset.filter];
-            if (active) {
-                document.getElementById('todo-list-title').textContent =
-                    self.filter === 'all' ? t('allTasks') : btn.textContent;
-            }
         });
         this.statsEl.textContent = t('statsTemplate').replace('{ip}', total - done).replace('{c}', done).replace('{t}', total);
         if (filtered.length === 0) {
@@ -2000,10 +2021,9 @@
             var isExpanded = self.expandedTaskIds.has(task.id);
 
             // Date & Reminder badge
-            var dateBadgeHtml = '';
+            var dateStatusCls = '';
+            var dateLabel = '';
             if (task.startDate || task.endDate) {
-                var dateStatusCls = '';
-                var dateLabel = '';
 
                 if (task.endDate && !task.completed) {
                     var endTarget = new Date(task.endDate.indexOf('T') !== -1 ? task.endDate : (task.endDate + 'T23:59:59')).getTime();
@@ -2024,26 +2044,21 @@
                     dateLabel = t('to') + ' ' + formatDisplayDate(task.endDate);
                 }
 
-                var statusPrefix = '';
-                if (dateStatusCls === ' overdue') statusPrefix = '⚠️ ' + t('overdueBadge') + ': ';
-                else if (dateStatusCls === ' today') statusPrefix = '⏰ ' + t('todayBadge') + ': ';
-                else statusPrefix = '📅 ';
-
-                var reminderIcon = (task.reminder && task.reminder.enabled && !task.reminder.completed && !task.completed) ? ' 🔔' : '';
-                dateBadgeHtml = '<span class="todo-date-badge' + dateStatusCls + '" data-action="edit-dates" data-task-id="' + task.id + '" title="' + t('setTaskDatesAndReminder') + '">' + statusPrefix + dateLabel + reminderIcon + ' ✎</span>';
-            } else {
-                dateBadgeHtml = '<span class="todo-date-badge empty" data-action="edit-dates" data-task-id="' + task.id + '" title="' + t('setTaskDatesAndReminder') + '">📅 ' + t('addDate') + '</span>';
+                if (dateStatusCls === ' overdue') dateLabel = t('overdueBadge') + ' · ' + dateLabel;
+                if (dateStatusCls === ' today') dateLabel = t('todayBadge') + ' · ' + dateLabel;
+                if (task.reminder?.enabled && !task.reminder.completed && !task.completed) dateLabel += ' 🔔';
             }
 
-            // Subtask toggle button & count
-            var subtasksToggleHtml = '';
-            if (totalSubs > 0) {
-                subtasksToggleHtml = '<button class="todo-subtasks-toggle" data-action="toggle-subtasks" data-task-id="' + task.id + '">' +
-                    '📋 ' + doneSubs + '/' + totalSubs + ' ' + (isExpanded ? '▲' : '▼') + '</button>';
-            } else {
-                subtasksToggleHtml = '<button class="todo-subtasks-toggle empty" data-action="toggle-subtasks" data-task-id="' + task.id + '">' +
-                    '📋 + ' + t('subtasksCount') + '</button>';
-            }
+            var dateTitle = t('setTaskDatesAndReminder');
+            var dateBadgeHtml = '<button type="button" class="todo-date-badge' + (dateLabel ? dateStatusCls : ' empty') +
+                '" data-action="edit-dates" data-task-id="' + task.id + '" title="' + dateTitle + '">' +
+                taskIcon('calendar') + (dateLabel ? '<span>' + escapeHtml(dateLabel) + '</span>' :
+                    '<span class="task-hint">' + t('addDate') + '</span>') + '</button>';
+
+            var subtasksToggleHtml = '<button type="button" class="todo-subtasks-toggle' + (totalSubs ? '' : ' empty') +
+                '" data-action="toggle-subtasks" data-task-id="' + task.id + '" aria-expanded="' + isExpanded +
+                '" title="' + t('subtaskLabel') + '">' + taskIcon('list-icon') +
+                (totalSubs ? doneSubs + '/' + totalSubs : '<span class="task-hint">' + t('subtaskLabel') + '</span>') + '</button>';
 
             // Subtasks container
             var subtasksListHtml = '';
@@ -2052,9 +2067,9 @@
                 var attrs = ' data-task-id="' + task.id + '" data-subtask-id="' + sub.id + '"';
                 var body = '<span class="subtask-text">' + escapeHtml(sub.text) + '</span>' +
                     '<button type="button" class="subtask-edit" data-action="edit-subtask"' + attrs +
-                    ' title="' + t('editSubtask') + '" aria-label="' + t('editSubtask') + '">✎</button>' +
+                    ' title="' + t('editSubtask') + '" aria-label="' + t('editSubtask') + '">' + taskIcon('edit') + '</button>' +
                     '<button type="button" class="subtask-delete" data-action="delete-subtask"' + attrs +
-                    ' title="' + t('confirmDelete') + '" aria-label="' + t('confirmDelete') + '">✕</button>';
+                    ' title="' + t('confirmDelete') + '" aria-label="' + t('confirmDelete') + '">' + taskIcon('trash') + '</button>';
                 if (isExpanded && edit?.taskId === task.id && edit.subtaskId === sub.id) {
                     body = '<div class="todo-edit-row">' +
                         '<input type="text" class="todo-edit-input subtask-edit-input" value="' +
@@ -2102,8 +2117,8 @@
                 '<div class="todo-meta-row">' + dateBadgeHtml + subtasksToggleHtml + '</div>' +
                 '</div>' +
                 '<div class="todo-actions-wrap">' +
-                '<button type="button" class="todo-edit-btn" data-action="edit-task" data-task-id="' + task.id + '" title="' + t('editTask') + '">✎</button>' +
-                '<button type="button" class="todo-delete" data-action="delete-task" data-task-id="' + task.id + '" title="' + t('confirmDelete') + '">✕</button>' +
+                '<button type="button" class="todo-edit-btn" data-action="edit-task" data-task-id="' + task.id + '" title="' + t('editTask') + '">' + taskIcon('edit') + '</button>' +
+                '<button type="button" class="todo-delete" data-action="delete-task" data-task-id="' + task.id + '" title="' + t('confirmDelete') + '">' + taskIcon('trash') + '</button>' +
                 '</div>' +
                 '</div>' +
                 subtasksContainerHtml +
