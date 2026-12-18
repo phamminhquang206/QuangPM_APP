@@ -5,15 +5,15 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v96'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v101'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './style.css?v=2.37',
-  './app.js?v=2.33',
+  './style.css?v=2.40',
+  './app.js?v=2.35',
   './freedom.css?v=4',
   './freedom.js?v=5',
-  './focus-room.css?v=9',
+  './focus-room.css?v=10',
   './focus-room-art.js?v=19',
   './focus-room.js?v=7',
   './focus-room-assets/room-painted.webp',
@@ -44,7 +44,7 @@ const ASSETS_TO_CACHE = [
   './stock/stock-data.js?v=1.0',
   './stock/stock-api.js?v=1.0',
   './stock/stock-agent.js?v=1.1',
-  './stock/stock-feature.js?v=1.2',
+  './stock/stock-feature.js?v=1.3',
   './sound/liecio-calming-rain.mp3',
   './sound/alex_jauk-calm-zen-river-flowing-228223.mp3',
   './sound/focus.mp3'

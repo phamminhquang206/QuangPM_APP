@@ -203,13 +203,26 @@
     .room-item { padding: 10px; }
 }
 
-@media (min-width: 1100px) {
-    .app-container:has(> .focus-room.active) { padding-top: 16px; }
-    .app-container:has(> .focus-room.active) .app-header { margin-bottom: 14px; }
-    .app-container:has(> .focus-room.active) .header-top { margin-bottom: 8px; }
-    .room-layout { grid-template-columns: minmax(0, 1fr) clamp(260px, 20vw, 290px); gap: 14px; }
-    .room-focus-panel { padding: 16px; }
+@media (min-width: 1100px), (min-width: 768px) and (orientation: landscape) {
+    .room-layout {
+        grid-template-columns: minmax(0, 1fr) clamp(268px, 23vw, 330px);
+        gap: 14px;
+    }
+    .room-focus-panel { padding: 14px; gap: 10px; }
     .room-nav { padding: 3px; margin-bottom: 8px; }
+    .room-visual {
+        width: 100%;
+        max-width: max(540px, calc((100dvh - 160px) * 1.7));
+        justify-self: center;
+    }
+}
+
+@media (min-width: 768px) and (orientation: landscape) and (max-height: 600px) {
+    #garden-focus-view .room-focus-panel { padding: 10px; gap: 6px; }
+    .room-timer { font-size: 2.65rem; }
+}
+
+@media (min-width: 1100px) {
     .room-placed-row { grid-template-columns: 48px minmax(0, 1fr) auto auto; }
 }
 

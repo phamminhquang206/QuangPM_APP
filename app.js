@@ -386,11 +386,7 @@
         var button = document.getElementById('btn-theme-toggle');
         if (!button) return;
 
-        var isLight = theme === 'light';
-        var label = isLight ? 'Chuyển sang chế độ tối' : 'Chuyển sang chế độ sáng';
-        button.title = label;
-        button.setAttribute('aria-label', label);
-        button.setAttribute('aria-pressed', String(isLight));
+        button.setAttribute('aria-checked', String(theme === 'dark'));
     }
 
     function applyTheme(theme, persist) {
@@ -676,8 +672,6 @@
                 // Update UI
                 var accountName = user.displayName || user.email || 'User';
                 nameEl.textContent = accountName;
-                accountToggle.title = accountName;
-                accountToggle.setAttribute('aria-label', 'Mở menu tài khoản của ' + accountName);
                 if (user.photoURL) {
                     avatarEl.src = user.photoURL;
                     avatarEl.hidden = false;
@@ -721,6 +715,13 @@
     // =========================================================
     function initTabs() {
         var tabBtns = document.querySelectorAll('.tab-btn');
+        var tabList = document.querySelector('.tab-nav');
+        var sidebar = window.matchMedia('(min-width: 768px) and (orientation: landscape)');
+        function syncTabOrientation() {
+            tabList.setAttribute('aria-orientation', sidebar.matches ? 'vertical' : 'horizontal');
+        }
+        syncTabOrientation();
+        sidebar.addEventListener('change', syncTabOrientation);
         var sections = document.querySelectorAll('.section');
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 

@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 1. Initialize Components
     const agent = new window.GeminiStockAgent();
+    // The Assistant still uses the Gemini settings dialog when Stocks is hidden.
+    const stocksEnabled = !!document.querySelector('#tab-prices:not([hidden])');
     const stockRoot = document.getElementById('flowhub-stock');
     const stockRefreshStatus = document.getElementById('stock-refresh-status');
     const firestore = window.firebase && firebase.firestore ? firebase.firestore() : null;
@@ -210,27 +212,29 @@ document.addEventListener('DOMContentLoaded', () => {
         return isMorning || isAfternoon;
     }
 
-    // Auto-refresh:
-    // - Chỉ số & cổ phiếu: mỗi 60 giây trong giờ giao dịch.
-    // - Giá vàng: mỗi 30 phút.
-    setInterval(() => {
-        if (currentStockUser && isVNStockMarketOpen()) {
-            loadMarketTicker();
-            loadWatchlist();
-            if (currentSelectedTicker) loadTickerToInspector(currentSelectedTicker);
-        }
-    }, 60000);
+    if (stocksEnabled) {
+        // Auto-refresh:
+        // - Chỉ số & cổ phiếu: mỗi 60 giây trong giờ giao dịch.
+        // - Giá vàng: mỗi 30 phút.
+        setInterval(() => {
+            if (currentStockUser && isVNStockMarketOpen()) {
+                loadMarketTicker();
+                loadWatchlist();
+                if (currentSelectedTicker) loadTickerToInspector(currentSelectedTicker);
+            }
+        }, 60000);
 
-    setInterval(() => {
-        if (currentStockUser) loadCommodities();
-    }, 30 * 60 * 1000); // 30 phút / lần
+        setInterval(() => {
+            if (currentStockUser) loadCommodities();
+        }, 30 * 60 * 1000); // 30 phút / lần
+    }
 
     function clearStockMemoryCache() {
         if (window.StockAPI && window.StockAPI.cache) window.StockAPI.cache.clear();
     }
 
     async function refreshAllMarketData(forceRefresh = false) {
-        if (!currentStockUser) return;
+        if (!stocksEnabled || !currentStockUser) return;
         if (forceRefresh) clearStockMemoryCache();
         if (stockRefreshStatus) stockRefreshStatus.textContent = 'Đang cập nhật dữ liệu mới nhất...';
         const results = await Promise.allSettled([
@@ -259,9 +263,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    document.addEventListener('visibilitychange', refreshWhenAppReturns);
-    window.addEventListener('pageshow', refreshWhenAppReturns);
-    window.addEventListener('focus', refreshWhenAppReturns);
+    if (stocksEnabled) {
+        document.addEventListener('visibilitychange', refreshWhenAppReturns);
+        window.addEventListener('pageshow', refreshWhenAppReturns);
+        window.addEventListener('focus', refreshWhenAppReturns);
+    }
 
     // 3. API Key & Settings Event Handlers
     btnOpenSettings.addEventListener('click', () => {
@@ -376,7 +382,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateApiKeyStatusUI();
 
         if (!currentStockUser || !firestore) {
-            loadWatchlist();
+            if (stocksEnabled) loadWatchlist();
             updateApiKeyStatusUI();
             if (stockRefreshStatus) stockRefreshStatus.textContent = 'Đăng nhập để sử dụng Chứng khoán.';
             return;
@@ -390,6 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }, () => {
             if (user === currentStockUser) apiStatusText.textContent = 'Không thể tải cấu hình Gemini';
         });
+        if (!stocksEnabled) return;
         if (stockRefreshStatus) stockRefreshStatus.textContent = 'Đang tải dữ liệu tài khoản từ FlowHub...';
         try {
             const userRef = firestore.collection('users').doc(currentStockUser.uid);

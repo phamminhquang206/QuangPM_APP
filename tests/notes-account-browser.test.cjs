@@ -23,6 +23,7 @@ const authMenu = source.slice(authStart, source.indexOf('        // Google login
 const tabsStart = source.indexOf('    function initTabs()');
 const tabs = source.slice(tabsStart, source.indexOf('    // =========================================================', tabsStart));
 const freedomSource = fs.readFileSync(path.join(root, 'freedom.js'), 'utf8');
+const roomCss = fs.readFileSync(path.join(root, 'focus-room.css'), 'utf8');
 const freedomCss = fs.readFileSync(path.join(root, 'freedom.css'), 'utf8');
 const assistantSource = fs.readFileSync(path.join(root, 'assistant.js'), 'utf8');
 const assistantCss = fs.readFileSync(path.join(root, 'assistant.css'), 'utf8');
@@ -83,10 +84,12 @@ const schedule=[['07:00–07:15','Wake up']];
             return result.result.value;
         };
         await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
-            var style = document.createElement('style'); style.textContent = ${JSON.stringify(css + '\n* { animation: none !important; transition: none !important; }')}; document.head.appendChild(style);
+            var style = document.createElement('style'); style.textContent = ${JSON.stringify(css + roomCss + assistantCss + '\n* { animation: none !important; transition: none !important; }')}; document.head.appendChild(style);
             document.getElementById('app-container').classList.remove('hidden');
-            document.getElementById('app-container').style.display = 'block';
+            document.getElementById('app-container').style.display = '';
             document.getElementById('login-page').remove(); document.getElementById('loading-overlay').remove();
+            ${source.slice(source.indexOf('var THEME_STORAGE_KEY'), source.indexOf('// ===== UTILITY FUNCTIONS'))}
+            initThemeToggle();
             ${authMenu}
             function NoteApp() {};
             function t(key) { return key; }
@@ -132,13 +135,21 @@ const schedule=[['07:00–07:15','Wake up']];
                             [r.top + 8, r.bottom - 8].every(y => popover.contains(document.elementFromPoint(r.left + r.width / 2, y)))};
                     })`);
                 assert.equal(menuState.visible, true, `Account menu visible at ${width}px in ${theme}: ${JSON.stringify(menuState)}`);
+                assert.equal(await evaluate(`(function () {
+                    var toggle = document.querySelector('#account-popover #btn-theme-toggle');
+                    toggle.click();
+                    var switched = document.documentElement.dataset.theme !== '${theme}' &&
+                        toggle.getAttribute('aria-checked') === String('${theme}' === 'light');
+                    toggle.click();
+                    return switched && document.documentElement.dataset.theme === '${theme}';
+                })()`), true, 'Setting switches the theme and restores it');
                 assert.equal(await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); document.getElementById('account-popover').hidden`), true);
                 assert.equal(await evaluate(`document.getElementById('account-menu-toggle').click(); document.body.click(); document.getElementById('account-popover').hidden`), true, 'Outside click closes account menu');
             }
         }
         console.log('Browser checks passed: nested note edits/save/reopen and account menu visibility at 1440, 390 and 320px, light and dark.');
         await evaluate(`
-            style.textContent += ${JSON.stringify(freedomCss + '\n' + assistantCss)};
+            style.textContent += ${JSON.stringify(freedomCss)};
             ${tabs}
             initTabs();
             ${freedomSource}
@@ -204,6 +215,21 @@ const schedule=[['07:00–07:15','Wake up']];
             var day = [...store].find(([key]) => key.includes('/days/'))?.[1];
             return !!day?.done?.[0] && day.sleep === 0;
         })()`), true, 'Completes a source quest and autosaves an explicit zero');
+        for (const [width, height] of [[853, 533], [1024, 640], [1280, 800], [1440, 900]]) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+            assert.equal(await evaluate(`(function() {
+                document.getElementById('tab-pomodoro').click();
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const logo = rect('#btn-app-reload');
+                const nav = rect('.tab-nav');
+                return !!document.querySelector('button#btn-app-reload .app-title') &&
+                    logo.bottom <= nav.top && nav.bottom <= rect('.header-actions').top &&
+                    nav.right <= rect('#pomodoro-section').left &&
+                    rect('.header-actions').bottom <= innerHeight &&
+                    rect('#room-focus-scene').right <= rect('#garden-focus-view .room-focus-panel').left &&
+                    rect('#garden-action').bottom <= innerHeight;
+            })()`), true, `Sidebar and focus controls fit at ${width}x${height}`);
+        }
         for (const width of [320, 390, 1440]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
             assert.equal(await evaluate(`(function() {
@@ -211,7 +237,9 @@ const schedule=[['07:00–07:15','Wake up']];
                 var panel = document.getElementById('freedom-section');
                 var visible = Array.from(document.querySelectorAll('.tab-nav .tab-btn')).filter(node => node.getClientRects().length);
                 tab.click();
-                return visible.length === 5 && !panel.hidden && tab.tabIndex === 0 && !document.getElementById('habits-section');
+                document.getElementById('tab-prices').click();
+                return visible.length === 4 && !visible.some(node => node.dataset.tab === 'prices') &&
+                    document.getElementById('prices-section').hidden && !panel.hidden && tab.tabIndex === 0 && !document.getElementById('habits-section');
             })()`), true, `Freedom uses the correct navigation at ${width}px`);
             for (const view of ['today', 'week', 'plan', 'journal']) {
                 assert.equal(await evaluate(`(function() {
@@ -250,7 +278,7 @@ const schedule=[['07:00–07:15','Wake up']];
             document.getElementById('tab-freedom').hidden && document.getElementById('freedom-section').childElementCount === 0 &&
             document.getElementById('assistant-freedom').hidden && document.getElementById('assistant-freedom-source').hidden &&
             document.getElementById('assistant-excerpt').value === '' &&
-            document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 4 && listeners.size === 0 && closures === 3)`), true,
+            document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === 3)`), true,
         'Switching accounts hides Freedom and clears its attachment');
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
     } finally {
