@@ -36,6 +36,7 @@
             confirmDeleteTaskMsg: 'Bạn có chắc chắn muốn xóa công việc này?',
             confirmDeleteSubtaskMsg: 'Bạn có chắc chắn muốn xóa việc con này?',
             confirmDeleteNotesMsg: 'Bạn có chắc chắn muốn xóa các ghi chú đã chọn?',
+            todoProgress: 'Tiến độ', allTasks: 'Tất cả công việc',
             filterAll: 'Tất cả', filterInProgress: 'Đang làm', filterCompleted: 'Hoàn thành',
             emptyTasks: 'Chưa có task nào', noMatch: 'Không có task phù hợp',
             statsTemplate: '{ip} đang làm · {c} hoàn thành · {t} tổng',
@@ -206,6 +207,7 @@
             confirmDeleteTaskMsg: 'Are you sure you want to delete this task?',
             confirmDeleteSubtaskMsg: 'Are you sure you want to delete this subtask?',
             confirmDeleteNotesMsg: 'Are you sure you want to delete selected notes?',
+            todoProgress: 'Progress', allTasks: 'All tasks',
             filterAll: 'All', filterInProgress: 'In Progress', filterCompleted: 'Completed',
             emptyTasks: 'No tasks yet', noMatch: 'No matching tasks',
             statsTemplate: '{ip} in progress · {c} completed · {t} total',
@@ -1448,8 +1450,6 @@
 
         document.querySelectorAll('.filter-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                document.querySelectorAll('.filter-btn').forEach(function (b) { b.classList.remove('active'); });
-                btn.classList.add('active');
                 self.filter = btn.getAttribute('data-filter');
                 self._render();
             });
@@ -1971,6 +1971,20 @@
         var done = this.tasks.filter(function (t) { return t.completed; }).length;
         var today = getTodayStr();
 
+        var counts = { all: total, 'in-progress': total - done, completed: done };
+        var percent = total ? Math.round(done * 100 / total) : 0;
+        document.getElementById('todo-percent').textContent = percent + '%';
+        document.getElementById('todo-fill').style.width = percent + '%';
+        document.querySelectorAll('#todo-section .filter-btn').forEach(function (btn) {
+            var active = self.filter === btn.dataset.filter;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+            btn.dataset.count = counts[btn.dataset.filter];
+            if (active) {
+                document.getElementById('todo-list-title').textContent =
+                    self.filter === 'all' ? t('allTasks') : btn.textContent;
+            }
+        });
         this.statsEl.textContent = t('statsTemplate').replace('{ip}', total - done).replace('{c}', done).replace('{t}', total);
         if (filtered.length === 0) {
             this.listEl.innerHTML = '<div class="todo-empty"><span class="empty-icon">📝</span><p>' + (total === 0 ? t('emptyTasks') : t('noMatch')) + '</p></div>';

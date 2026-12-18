@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.36">
+    <link rel="stylesheet" href="style.css?v=2.37">
     <link rel="stylesheet" href="focus-room.css?v=9">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=4">
@@ -372,6 +372,10 @@
                 </div>
             </div>
             <div class="card todo-filter-card">
+                <div class="todo-progress">
+                    <div class="todo-progress-label"><span data-i18n="todoProgress">Tiến độ</span><strong id="todo-percent"></strong></div>
+                    <div class="todo-track" aria-hidden="true"><div id="todo-fill"></div></div>
+                </div>
                 <div class="filter-bar">
                     <button class="filter-btn active" data-filter="all" id="filter-all" data-i18n="filterAll">Tất cả</button>
                     <button class="filter-btn" data-filter="in-progress" id="filter-inprogress" data-i18n="filterInProgress">Đang làm</button>
@@ -379,6 +383,7 @@
                 </div>
             </div>
             <div class="card todo-list-card">
+                <h2 class="todo-list-title" id="todo-list-title"></h2>
                 <div class="todo-stats" id="todo-stats"></div>
                 <div class="todo-list" id="todo-list">
                     <div class="todo-empty" id="todo-empty">
@@ -1184,7 +1189,7 @@
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=7"></script>
     <script src="freedom.js?v=5"></script>
-    <script src="app.js?v=2.32"></script>
+    <script src="app.js?v=2.33"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

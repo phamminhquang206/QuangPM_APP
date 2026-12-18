@@ -1882,6 +1882,11 @@ html[data-theme="light"] {
     font-weight: 600;
 }
 
+.todo-progress,
+.todo-list-title {
+    display: none;
+}
+
 /* ===== TODO LIST ===== */
 .todo-stats {
     font-size: 0.8rem;
@@ -5556,6 +5561,161 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
     }
 }
 
+/* Keep controls beside the list when both columns fit. */
+@media (min-width: 900px) {
+    #todo-section {
+        max-width: 1320px;
+    }
+
+    #todo-section.active {
+        display: grid;
+        grid-template-columns: clamp(210px, 21vw, 280px) minmax(0, 1fr);
+        grid-template-areas: "filters input" "filters tasks";
+        align-items: start;
+    }
+
+    #todo-section .todo-filter-card {
+        grid-area: filters;
+        position: sticky;
+        top: 16px;
+        padding: 16px;
+    }
+
+    .todo-progress {
+        display: block;
+        padding: 6px 6px 20px;
+        margin-bottom: 14px;
+        border-bottom: 1px solid var(--glass-border);
+    }
+
+    .todo-progress-label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-weight: 600;
+    }
+
+    .todo-progress-label strong {
+        font-size: 1.35rem;
+        color: var(--accent-purple-light);
+    }
+
+    .todo-track {
+        margin-top: 12px;
+        height: 7px;
+        background: var(--glass-border);
+        border-radius: 8px;
+    }
+
+    #todo-fill {
+        height: 100%;
+        border-radius: inherit;
+        background: var(--gradient-primary);
+    }
+
+    #todo-section .filter-bar {
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    #todo-section .filter-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 46px;
+        padding: 8px 12px;
+        color: var(--text-secondary);
+    }
+
+    #todo-section .filter-btn.active {
+        color: var(--accent-purple-light);
+    }
+
+    #todo-section .filter-btn::after {
+        content: attr(data-count);
+        min-width: 28px;
+        padding: 4px 6px;
+        border-radius: 8px;
+        background: var(--glass-border);
+        font-size: 0.8rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    #todo-section .todo-input-card {
+        grid-area: input;
+        padding: 14px 16px;
+    }
+
+    #todo-section .todo-list-card {
+        grid-area: tasks;
+        min-height: 0;
+        padding: 16px;
+    }
+
+    .todo-stats {
+        display: none;
+    }
+
+    .todo-list-title {
+        display: block;
+        margin: 2px 2px 14px;
+        font-size: 1.1rem;
+    }
+
+    #todo-section .todo-item {
+        padding: 10px 12px;
+        margin-bottom: 8px;
+    }
+
+    #todo-section .todo-item:last-child {
+        margin-bottom: 0;
+    }
+
+    .todo-edit-btn, .todo-delete {
+        opacity: 1;
+        color: var(--text-secondary);
+    }
+
+    .todo-meta-row > * {
+        min-height: 30px;
+        font-size: 0.78rem;
+    }
+
+    .todo-meta-row .empty {
+        color: var(--text-secondary);
+    }
+
+    html[data-theme="light"] #todo-section :is(.filter-btn.active, .todo-progress-label strong, .todo-subtasks-toggle:not(.empty)) {
+        color: var(--accent-purple);
+    }
+
+    html[data-theme="light"] .todo-date-badge.overdue {
+        color: #b42318;
+    }
+
+    .todo-item:not(.editing) .todo-content-col {
+        flex-flow: row wrap;
+        align-items: center;
+        gap: 4px 16px;
+    }
+
+    #todo-section .todo-text {
+        flex-basis: 15rem;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (min-width: 768px) and (any-pointer: coarse) {
+    #todo-section :is(.todo-edit-btn, .todo-delete, .subtask-edit, .subtask-delete,
+        .todo-edit-save-btn, .todo-edit-cancel-btn, .todo-date-toggle-btn, .todo-date-clear-btn,
+        .todo-date-badge, .todo-subtasks-toggle, .subtask-add-btn, .add-btn) {
+        min-width: 44px;
+        min-height: 44px;
+        opacity: 1;
+    }
+}
+
 /* --- TABLET LANDSCAPE (min-width: 768px and orientation: landscape) --- */
 @media (min-width: 768px) and (orientation: landscape) {
     .app-container {
@@ -5633,19 +5793,6 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
 
     #pomodoro-section .garden-card {
         max-width: 520px;
-    }
-
-    /* To-do Desktop Polish */
-    #todo-section {
-        max-width: 860px;
-    }
-
-    #todo-section .todo-input-card {
-        padding: 22px 28px;
-    }
-
-    #todo-section .todo-list-card {
-        padding: 24px 28px;
     }
 
     /* Quick Notes Desktop (4 Columns Masonry Board) */
@@ -5752,8 +5899,7 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
     }
 
     .tab-nav,
-    #pomodoro-section,
-    #todo-section {
+    #pomodoro-section {
         max-width: none;
         width: 100%;
     }
