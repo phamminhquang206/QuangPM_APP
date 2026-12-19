@@ -2515,6 +2515,36 @@
         return '';
     }
 
+    // Native plain-text paste can produce "first line<div>next line</div>".
+    // textContent loses line breaks, while the rich-text serializer adds extra
+    // blank lines between table rows. Only recover unformatted documents.
+    function notePlainLines(root) {
+        if (root.querySelector(':not(div,br,p)')) return null;
+        var lines = [], inline = '';
+        for (var node of root.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) inline += node.textContent;
+            else if (node.nodeName === 'BR') inline += '\n';
+            else if (node.nodeName === 'DIV' || node.nodeName === 'P') {
+                if (inline) lines.push(inline);
+                inline = '';
+                var line = notePlainLines(node);
+                lines.push(line === '\n' ? '' : line);
+            }
+        }
+        if (inline) lines.push(inline);
+        return lines.join('\n').replace(/\u00a0/g, ' ');
+    }
+
+    function nativeNoteMarkdown(root) {
+        if (!root.textContent.includes('#')) return '';
+        var text = notePlainLines(root);
+        if (!text || !/^#{1,6}[ \t]+\S/m.test(text)) return '';
+        // Avoid interpreting isolated hashtags, code examples or ordinary text as a document.
+        if (!/^(?:[-*+] |\d+\. |\|.*\||> )|\*\*[^*\n]+\*\*/m.test(text) &&
+            (text.match(/^#{1,6}[ \t]+\S/gm) || []).length < 2) return '';
+        return text;
+    }
+
     function containsMarkdownSyntax(str) {
         if (!str) return false;
         if (/```/.test(str)) return true;
@@ -3362,8 +3392,24 @@
         // Rich HTML is the saved visual representation. Never round-trip a pasted
         // Markdown document through the lossy HTML-to-Markdown serializer for display.
         if (this.contentEditor) {
-            this.contentEditor.addEventListener('input', function () {
-                if (self.isEditing) self.editorDirty = true;
+            this.contentEditor.addEventListener('input', function (event) {
+                if (!self.isEditing) return;
+                self.editorDirty = true;
+                // Some clipboard providers insert text without a readable paste event.
+                if (event.isComposing || !(event.inputType === 'insertFromPaste' ||
+                    event.inputType === 'insertFromDrop' || (event.data && event.data.includes('\n')))) return;
+                var source = nativeNoteMarkdown(self.contentEditor);
+                if (!source) return;
+                self.importedMarkdown = source;
+                self.contentEditor.innerHTML = self._renderNoteMarkdown(source);
+                self._protectEditorChrome();
+                var range = document.createRange();
+                range.selectNodeContents(self.contentEditor);
+                range.collapse(false);
+                var selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                self._rememberEditorSelection();
             });
             this.contentEditor.addEventListener('keyup', function () {
                 self._rememberEditorSelection();
@@ -3398,13 +3444,14 @@
                     self._uploadAndInsertNoteImages(imageFiles);
                     return;
                 }
-                var text = clipboardData.getData('text/plain');
+                var text = clipboardData.getData('text/markdown') || clipboardData.getData('text/plain');
                 if (!text) {
                     var clipboardHtml = clipboardData.getData('text/html');
                     if (clipboardHtml) {
                         var pasteContainer = document.createElement('div');
                         pasteContainer.innerHTML = sanitizeNoteHtml(clipboardHtml);
-                        text = pasteContainer.textContent || '';
+                        var lines = notePlainLines(pasteContainer);
+                        text = lines === null ? notionHtmlToMarkdown(pasteContainer) : lines;
                     }
                 }
                 if (!text) return;
@@ -4226,9 +4273,19 @@
 
     NoteApp.prototype._renderNoteContent = function (note) {
         if (!this.contentEditor) return;
-        this.contentEditor.innerHTML = note && note.contentHtml
-            ? sanitizeNoteHtml(note.contentHtml)
-            : this._renderNoteMarkdown(note ? (note.content || '') : '');
+        this.importedMarkdown = null;
+        if (note && note.contentHtml) {
+            this.contentEditor.innerHTML = sanitizeNoteHtml(note.contentHtml);
+            // Render a recovered copy before capturing the draft. Opening a note
+            // alone must never migrate or overwrite the saved document.
+            var recovered = nativeNoteMarkdown(this.contentEditor);
+            if (recovered) {
+                this.importedMarkdown = recovered;
+                this.contentEditor.innerHTML = this._renderNoteMarkdown(recovered);
+            }
+        } else {
+            this.contentEditor.innerHTML = this._renderNoteMarkdown(note ? (note.content || '') : '');
+        }
         this._protectEditorChrome();
     };
 
@@ -4339,7 +4396,6 @@
         }
         this.editorDirty = false;
         this.editorSelection = null;
-        this.importedMarkdown = null;
         this.activeTable = null;
         this._captureNoteDraft();
         if (this.section) this._highlightNote();
@@ -4421,7 +4477,8 @@
             if (note) {
                 note.title = title;
                 if (this.editorDirty) {
-                    if (!note.contentHtml && typeof note.originalMarkdown !== 'string') note.originalMarkdown = note.content || '';
+                    if (!note.originalMarkdown && this.importedMarkdown) note.originalMarkdown = this.importedMarkdown;
+                    else if (!note.contentHtml && typeof note.originalMarkdown !== 'string') note.originalMarkdown = note.content || '';
                     note.content = notionHtmlToMarkdown(htmlContent);
                     note.contentHtml = htmlContent;
                 }

@@ -95,6 +95,7 @@ const schedule=[['07:00–07:15','Wake up']];
             function t(key) { return key; }
             function notionHtmlToMarkdown(html) { return html; }
             ${sanitizer}
+            ${source.slice(source.indexOf('    function notePlainLines('), source.indexOf('    function containsMarkdownSyntax('))}
             ${methods}
             var app = new NoteApp();
             app.contentEditor = document.getElementById('note-content-editor');
@@ -345,6 +346,8 @@ const schedule=[['07:00–07:15','Wake up']];
             document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === 3)`), true,
         'Switching accounts hides Freedom and clears its attachment');
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
+        await evaluate(fs.readFileSync(path.join(root, 'marked.min.js'), 'utf8'));
+        await evaluate(fs.readFileSync(path.join(root, 'markdown.js'), 'utf8'));
         // Exercise the complete Notes workspace with isolated in-memory persistence.
         await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
             (() => {
@@ -428,6 +431,40 @@ const schedule=[['07:00–07:15','Wake up']];
             'Moving selected notes updates the folder and the editor');
         assert.equal(await evaluate(`document.getElementById('note-more').click();
             lib.toolbar.querySelector('[data-command="table"]').offsetWidth > 0`), true, 'More tools exposes table controls');
+        const md = ['### Ethernet', '- **Frame**', '  - Destination', '', '#### Header',
+            '| Name | Bytes |', '| --- | --- |', '| MAC | 6 |'].join('\n');
+        const nativeHtml = md.split('\n').map((line,i) => i ? '<div>' + (line || '<br>') + '</div>' : line).join('');
+        await evaluate(`window.rawNote = ${JSON.stringify(nativeHtml)};
+            window.sampleMd = ${JSON.stringify(md)};
+            window.formatted = () => !!lib.contentEditor.querySelector('h3') &&
+                !!lib.contentEditor.querySelector('strong') && !!lib.contentEditor.querySelector('li li') &&
+                lib.contentEditor.querySelectorAll('table td').length === 2;
+            lib.notes.push({id:'raw',contentHtml:rawNote,content:'lossy',folderId:'work'});
+            lib._openModal('raw');`);
+        assert.equal(await evaluate(`formatted() && !lib._hasUnsavedChanges() &&
+            lib.notes.find(n=>n.id==='raw').contentHtml === rawNote`),true,'Recover native line blocks without rewriting stored HTML');
+        for (const type of ['text/plain','text/markdown','text/html','native']) {
+            assert.equal(await evaluate(`(() => {
+                lib._openModal(null);
+                lib.titleInput.value='Ethernet';
+                lib._flushDraft();
+                const editor=lib.contentEditor;
+                editor.focus();
+                if ('${type}'==='native') {
+                    editor.innerHTML=rawNote;
+                    editor.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',bubbles:true}));
+                } else {
+                    const clipboardData=new DataTransfer();
+                    clipboardData.setData('${type}', '${type}'==='text/html' ? rawNote : sampleMd);
+                    editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+                }
+                if (!formatted()) return false;
+                lib._flushDraft();
+                const saved=noteWrite.items.find(n=>n.id===lib.editingNoteId);
+                lib._openModal(saved.id);
+                return saved.originalMarkdown===sampleMd && formatted() && !lib._hasUnsavedChanges();
+            })()`),true, 'Markdown immediately after paste and after autosave: '+type);
+        }
         console.log('Notes workspace browser checks passed.');
     } finally {
         if (socket) socket.close();

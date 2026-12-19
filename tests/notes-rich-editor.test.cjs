@@ -20,6 +20,7 @@ const context = {
         MarkdownRenderer: { render: (markdown) => marked.parse(markdown) },
         getSelection: () => ({ anchorNode: {}, toString: () => 'selected text' })
     },
+    nativeNoteMarkdown: () => '', // Browser suite covers native paste DOMs.
     sanitizeNoteHtml: (html) => html,
     notionHtmlToMarkdown: () => 'fallback Markdown (not the display source)',
     escapeHtml: (text) => text,
