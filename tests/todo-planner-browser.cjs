@@ -5,8 +5,8 @@ const path = require('node:path');
 
 module.exports = async function testPlanner({ evaluate, send, sessionId, source }) {
     const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    const resize = async (width, height) => {
-        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
+    const resize = async (width, height, deviceScaleFactor = 1) => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: width < 768 }, sessionId);
         await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
     };
     await resize(1024,640);
@@ -37,6 +37,19 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
     `);
     assert.equal(await evaluate("document.querySelectorAll('.tp-card').length"),9);
     assert.equal(await evaluate("tq('.tp-lane').innerText.includes('Chưa phân loại')"),true);
+    for (const [width,height,scale] of [[1601,900,1],[1920,1080,1],[2560,1280,1.5],[3840,2160,1]]) {
+        await resize(width,height,scale);
+        assert.equal(await evaluate(`(() => {
+            const list = tq('#todo-list');
+            const lane = tq('.tp-lane');
+            return tq('.app-container').offsetWidth >= document.documentElement.clientWidth - 1 &&
+                list.scrollWidth <= list.clientWidth + 1 &&
+                lane.offsetHeight >= innerHeight * .65 &&
+                list.querySelector('.tp-link').getBoundingClientRect().bottom <= innerHeight &&
+                document.documentElement.scrollWidth <= innerWidth;
+        })()`),true,`Desktop board fits at ${width}px and scale ${scale}`);
+    }
+    await resize(1024,640);
     assert.equal(await evaluate(`(() => {
         const dataTransfer = new DataTransfer();
         const lanes = document.querySelectorAll('.tp-lane');

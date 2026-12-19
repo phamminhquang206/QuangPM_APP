@@ -4914,6 +4914,7 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
 /* Keep the navigation beside the workspace on landscape screens. */
 @media (min-width: 768px) and (orientation: landscape) {
     .app-container {
+        max-width: none;
         display: grid;
         grid-template-columns: 192px minmax(0, 1fr);
         gap: clamp(16px, 2vw, 32px);
@@ -5005,6 +5006,19 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
     .account-popover { inset: auto auto 0 calc(100% + 12px); }
 
 
+}
+
+@media (min-width: 1601px) and (orientation: landscape) {
+    .app-container > #freedom-section { max-width: none; }
+    #notes-section.notes-split.active {
+        grid-template-columns: clamp(345px, 18vw, 440px) minmax(0, 1fr);
+    }
+    #notes-section.notes-split .notion-modal-body {
+        width: min(100%, clamp(790px, 44vw, 1040px));
+    }
+    #pomodoro-section .room-layout {
+        grid-template-columns: minmax(0, 1fr) clamp(330px, 18vw, 420px);
+    }
 }
 
 @media (min-width: 768px) and (orientation: landscape) and (max-width: 1199px) {

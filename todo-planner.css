@@ -172,6 +172,21 @@ button.tp-ratio {min-height:40px}
 .tp-other {position:sticky;left:0;margin-top:12px;padding:14px;font-size:.87rem}
 .tp-other .tp-between {margin-top:8px;border-top:1px solid var(--glass-border)}
 .tp-other .tp-fixed {flex:1}
+@media (min-width:1601px) and (orientation:landscape) {
+    .tp-board {gap:clamp(12px, .8vw, 20px)}
+    .tp-lane {
+        flex-basis:clamp(248px, 15vw, 280px);
+        min-height:clamp(260px, 100dvh - 220px, 72dvh);
+        padding:0 14px 14px;
+    }
+    .tp-lane-head {min-height:56px;font-size:1rem}
+    #todo-section .tp-new {min-height:44px;font-size:.9rem}
+    .tp-card {padding:12px 15px 16px;margin-top:12px}
+    #todo-section .tp-card .tp-name {font-size:1rem}
+    .tp-card .tp-tag {font-size:.8rem}
+    .tp-card .tp-date,#todo-section .tp-card .tp-ratio {font-size:.85rem}
+}
+
 @container (max-width:950px) {
     #todo-section.active .tp-row {grid-template-columns:32px minmax(140px,1fr) 83px 105px 104px 126px;gap:5px;padding-inline:6px}
     #todo-section .tp-ratio progress {max-width:38px}

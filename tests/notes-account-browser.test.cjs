@@ -238,7 +238,7 @@ const schedule=[['07:00–07:15','Wake up']];
                 panel.querySelector('.freedom-hours input').value === '0';
         })()`), true, 'Freedom check-in and date navigation keep daily records separate');
         await require('./todo-planner-browser.cjs')({ evaluate, send, sessionId, source });
-        for (const [width, height] of [[853, 533], [1024, 640], [1280, 800], [1440, 900]]) {
+        for (const [width, height] of [[853, 533], [1024, 640], [1280, 800], [1440, 900], [2560, 1280], [3840, 2160]]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
             assert.equal(await evaluate(`(function() {
                 document.getElementById('tab-pomodoro').click();
@@ -267,7 +267,7 @@ const schedule=[['07:00–07:15','Wake up']];
                 return collapsed && aligned && header.offsetWidth === originalWidth;
             })()`), true, `Icon-only sidebar and aligned Todo cards at ${width}px`);
         }
-        for (const width of [320, 390, 853, 1024, 1440]) {
+        for (const width of [320, 390, 853, 1024, 1440, 2560, 3840]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: width === 853 ? 533 : width === 1024 ? 640 : 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
             assert.equal(await evaluate(`(function() {
                 var tab = document.getElementById('tab-freedom');
@@ -417,7 +417,7 @@ const schedule=[['07:00–07:15','Wake up']];
             document.getElementById('note-add-btn').click(); lib.titleInput.value='Mới';
             lib.gridEl.querySelector('.note-card').click();`);
         assert.equal(await evaluate('noteWrite.items.length'), 3, 'Switching saves a new note once');
-        for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1440,900]]) {
+        for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1440,900],[2560,1280],[3840,2160]]) {
             await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
             for (const theme of ['light','dark']) {
                 assert.equal(await evaluate(`(async () => {
