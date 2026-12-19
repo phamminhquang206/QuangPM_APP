@@ -1,0 +1,112 @@
+// Exercised by notes-account-browser.test.cjs using its isolated Chromium profile.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+module.exports = async function testPlanner({ evaluate, send, sessionId, source }) {
+    const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const resize = async (width, height) => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    };
+    await resize(1024,640);
+    await evaluate(`
+        style.textContent += ${JSON.stringify(read('todo-planner.css'))};
+        ${read('todo-planner.js')}
+        var todo = (() => {
+            const currentUser = { uid: 'test' };
+            const generateId = () => crypto.randomUUID ? crypto.randomUUID() : String(Math.random());
+            const stamp = n => { const d = new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+            let data = {items:[
+                'Hoàn thiện báo cáo tuần','Gửi biên bản cuộc họp','Lên kế hoạch tháng tới','Đọc báo cáo tài chính quý III',
+                'Cập nhật danh mục đầu tư','Ôn tiếng Anh','Học SQL nâng cao','Đặt vé tàu về quê','Chuẩn bị quà sinh nhật'
+            ].map((text,i)=>({id:String(i),text,completed:i===2,topicId:'topic-'+[0,0,0,1,1,2,2,3,3][i],
+                startDate:stamp(i-2),endDate:stamp(i===1?-1:i),inProgress:i%3===0,
+                subtasks:i%3?[]:['Tổng hợp số liệu','Viết nhận xét','Gửi báo cáo cho nhóm'].map((s,j)=>({text:s,id:String(j),completed:j<2}))}))};
+            data.items[0].reminder={enabled:true,frequency:'weekly',datetime:stamp(7)+'T09:00',stage:1};
+            data.items.push({id:'old',text:'Việc cũ chưa phân loại',completed:false});
+            function userDocRef(){return {doc:()=>({get:async()=>({exists:true,data:()=>structuredClone(data)}),set:async patch=>{data=structuredClone(patch)}})}}
+            ${source.slice(source.indexOf('    function TodoList()'),source.indexOf('    //  QUICK NOTES'))}
+            for(const f of ['_startScheduler','_scheduleNextTimer','_syncRemindersToWorker','_checkReminders','_notifyDateSet']) TodoList.prototype[f]=()=>{};
+            return new TodoList();
+        })();
+        var tq = selector=>document.querySelector(selector);
+        var tc = selector=>tq(selector).click();
+        tc('#tab-todo');
+        document.documentElement.dataset.theme='light';
+    `);
+    assert.equal(await evaluate("document.querySelectorAll('.tp-card').length"),9);
+    assert.equal(await evaluate("tq('.tp-lane').innerText.includes('Chưa phân loại')"),true);
+    assert.equal(await evaluate(`(() => {
+        const dataTransfer = new DataTransfer();
+        const lanes = document.querySelectorAll('.tp-lane');
+        const card = lanes[1].querySelector('.tp-card');
+        const visible = parseFloat(getComputedStyle(card.querySelector('.tp-check')).borderTopWidth) > 0;
+        card.dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
+        lanes[2].dispatchEvent(new DragEvent('drop',{dataTransfer}));
+        return visible && todo.tasks[0].topicId==='topic-1' && todo.tasks[0].reminder.stage===1;
+    })()`),true,'Board drop reassigns the task without rescheduling');
+    assert.equal(await evaluate(`
+        tq('#tp-group').value='status';todo._render();
+        document.querySelectorAll('.tp-lane').length`),3);
+    assert.equal(await evaluate(`
+        tq('#tp-group').value='topic';todo._render();
+        tc('.tp-lane .tp-new');tq('#modal-task-title-input').value='ABC <b>test</b>';tc('#modal-task-date-save');
+        todo.tasks[0].text === 'ABC <b>test</b>' && !tq('.tp-card b')`),true);
+    assert.equal(await evaluate(`
+        tc('.tp-lane-head .tp-more');tq('#tp-topic-dialog input').value='Dự án';
+        tq('#tp-topic-dialog form').requestSubmit();
+        todo.planner.topics[0].name`),'Dự án');
+    assert.equal(await evaluate(`
+        tc('#tp-views button:nth-child(2)');
+        const barCount=document.querySelectorAll('.tp-bar').length;
+        !!barCount && tq('.tp-other').innerText.includes('Việc cũ')`),true);
+    const bar = await evaluate(`(() => {
+        const r=tq('.tp-bar').getBoundingClientRect();
+        return {x:r.left+r.width/2, y:r.top+r.height/2, step:tq('.tp-dates').offsetWidth/14};
+    })()`);
+    for (const [type,x,buttons] of [['mousePressed',bar.x,1],['mouseMoved',bar.x+bar.step,1],['mouseReleased',bar.x+bar.step,0]]) {
+        await send('Input.dispatchMouseEvent',{type,x,y:bar.y,button:'left',buttons,clickCount:1},sessionId);
+    }
+    assert.equal(await evaluate(`(() => {
+        const preview=todo.modalEndDate.value.slice(0,10);
+        tc('#modal-task-date-cancel');
+        return Date.parse(preview)-Date.parse(todo.tasks[1].endDate)===86400000;
+    })()`),true,'Dragging one day previews a change and cancel preserves original deadline');
+    assert.equal(await evaluate(`(() => {
+        const zoom=tq('#tp-period select');
+        zoom.value='month';zoom.dispatchEvent(new Event('change'));
+        const days=tq('.tp-dates').children.length;
+        return days>=28 && days<=31;
+    })()`),true,'Calendar month');
+    assert.equal(await evaluate(`
+        tc('#tp-views button:nth-child(3)');
+        tq('#tp-search').value='Hoàn thiện';todo._render();
+        tc('.tp-item .tp-arrow');tc('.tp-item .tp-sub .tp-check');
+        todo.tasks[1].subtasks[0].completed`),false);
+    await resize(390,844);
+    assert.equal(await evaluate(`
+        tc('.tp-item .tp-name');tq('#tp-detail-subs .tp-new-sub').value='Xác nhận';
+        tq('#tp-detail-subs .tp-new-sub').dispatchEvent(new Event('input'));
+        tc('#modal-task-date-save');todo.tasks[1].subtasks.length===4 && todo.tasks[1].reminder.stage===1`),true);
+    assert.equal(await evaluate(`
+        tc('.tp-item .tp-name');tc('#tp-detail-subs .tp-check');tc('#modal-task-date-cancel');
+        !todo.tasks[1].subtasks[0].completed`),true);
+    assert.equal(await evaluate(`(() => {
+        tc('.tp-item .tp-name');
+        todo.modalStartDate.value='2030-12-22T10:00';
+        todo.modalEndDate.value='2030-12-20T10:00';
+        tc('#modal-task-date-save');
+        const blocked=!!todo.editingDateTaskId && !todo.modalEndDate.validity.valid;
+        tc('#modal-task-date-cancel');
+        return blocked;
+    })()`),true,'Invalid interval is rejected');
+    await evaluate("todo._loadTasks()");
+    assert.equal(await evaluate("todo.tasks[1].subtasks.length===4 && todo.planner.topics[0].name==='Dự án'"),true);
+    for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900]]) {
+        await resize(width,height);
+        assert.equal(await evaluate(`tq('#todo-section').scrollWidth<=tq('#todo-section').clientWidth+1 &&
+            getComputedStyle(tq('#tp-views')).display===(innerWidth<768?'none':'flex')`),true,'Responsive Todo at '+width);
+    }
+    console.log('Todo planner browser checks passed.');
+};

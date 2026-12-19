@@ -19,10 +19,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.41">
+    <link rel="stylesheet" href="style.css?v=2.42">
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=4">
+    <link rel="stylesheet" href="todo-planner.css?v=1">
 
     <!-- PWA Meta Tags -->
     <link rel="manifest" href="manifest.json">
@@ -355,53 +356,26 @@
 
         <!-- ===== TODO SECTION ===== -->
         <section id="todo-section" class="section" role="tabpanel" aria-labelledby="tab-todo" tabindex="0" hidden>
-            <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-                <symbol id="task-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
-                <symbol id="task-list-icon" viewBox="0 0 24 24"><path d="m3 6 2 2 3-4m-5 9 2 2 3-4m3-5h10m-10 7h10M4 20h17"/></symbol>
-                <symbol id="task-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z"/></symbol>
-                <symbol id="task-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14m-9 4v7m4-7v7"/></symbol>
-            </svg>
-            <div class="todo-heading">
-                <h2 data-i18n="taskHeading">Công việc</h2>
-                <div class="todo-progress">
-                    <div class="todo-progress-label"><span data-i18n="todoProgress">Tiến độ</span><strong id="todo-percent"></strong></div>
-                    <div class="todo-track" aria-hidden="true"><div id="todo-fill"></div></div>
-                </div>
+            <div class="tp-top">
+                <h2>Công việc</h2>
+                <div id="tp-views" role="group" aria-label="Chế độ hiển thị"></div>
+                <button type="button" class="add-btn" id="btn-add-todo">＋ Thêm</button>
             </div>
-            <div class="card todo-input-card">
-                <div class="todo-input-group">
-                    <input type="text" id="todo-input" class="todo-input" data-i18n-placeholder="addTaskPlaceholder" placeholder="Thêm công việc mới…" autocomplete="off" />
-                    <button class="todo-date-toggle-btn" id="todo-date-toggle-btn" title="Chọn ngày" aria-label="Chọn ngày"><svg class="task-icon" aria-hidden="true"><use href="#task-calendar"/></svg></button>
-                    <button class="add-btn" id="btn-add-todo" data-i18n="addBtn">+ Thêm</button>
-                </div>
-                <div class="todo-dates-picker-row" id="todo-dates-picker-row" style="display: none;">
-                    <div class="todo-date-field">
-                        <label for="todo-start-date" data-i18n="startDate">Bắt đầu:</label>
-                        <input type="datetime-local" id="todo-start-date" class="todo-date-input" />
-                    </div>
-                    <div class="todo-date-field">
-                        <label for="todo-end-date" data-i18n="endDate">Kết thúc:</label>
-                        <input type="datetime-local" id="todo-end-date" class="todo-date-input" />
-                    </div>
-                    <button class="todo-date-clear-btn" id="todo-date-clear-btn" title="Xóa ngày">✕</button>
-                </div>
+            <div class="tp-progress"><progress id="tp-progress" max="1" value="0"></progress><span id="tp-summary"></span></div>
+            <div class="tp-tools">
+                <input id="tp-search" type="search" placeholder="Tìm công việc…" aria-label="Tìm công việc">
+                <div id="tp-period" hidden></div>
+                <label id="tp-group-label">Nhóm theo
+                    <select id="tp-group"><option value="topic">Chủ đề</option><option value="status">Trạng thái</option></select>
+                </label>
+                <select id="tp-filter" aria-label="Lọc công việc">
+                    <option value="all">Tất cả việc</option><option value="open">Chưa xong</option><option value="doing">Đang làm</option>
+                    <option value="done">Hoàn thành</option><option value="today">Hạn hôm nay</option><option value="late">Quá hạn</option>
+                </select>
             </div>
-            <div class="card todo-filter-card">
-                <div class="filter-bar">
-                    <button class="filter-btn active" data-filter="all" id="filter-all" data-i18n="filterAll">Tất cả</button>
-                    <button class="filter-btn" data-filter="in-progress" id="filter-inprogress" data-i18n="filterInProgress">Đang làm</button>
-                    <button class="filter-btn" data-filter="completed" id="filter-completed" data-i18n="filterCompleted">Hoàn thành</button>
-                </div>
-            </div>
-            <div class="card todo-list-card">
-                <div class="todo-stats" id="todo-stats"></div>
-                <div class="todo-list" id="todo-list">
-                    <div class="todo-empty" id="todo-empty">
-                        <span class="empty-icon">📝</span>
-                        <p data-i18n="emptyTasks">Chưa có công việc nào</p>
-                    </div>
-                </div>
-            </div>
+            <div id="tp-mobile-filters"></div>
+            <div id="todo-list"></div>
+            <dialog id="tp-topic-dialog" aria-label="Quản lý chủ đề"></dialog>
         </section>
 
         <!-- ===== NOTES SECTION ===== -->
@@ -987,7 +961,7 @@
     <div class="modal-overlay" id="todo-date-modal-overlay">
         <div class="modal-container todo-date-modal-container">
             <div class="modal-header">
-                <h3 class="modal-title" id="todo-date-modal-title" data-i18n="setTaskDatesAndReminder">Thời hạn & Nhắc nhở</h3>
+                <h3 class="modal-title" id="todo-date-modal-title">Chi tiết công việc</h3>
                 <button class="modal-close" id="todo-date-modal-close">✕</button>
             </div>
             <div class="modal-body">
@@ -996,6 +970,11 @@
                     <input type="text" id="modal-task-title-input" class="todo-date-input" style="font-weight: 600; font-size: 0.95rem;" placeholder="Nhập tên công việc..." autocomplete="off" />
                 </div>
                 <p class="todo-date-modal-task-title" id="todo-date-modal-task-title" style="display: none;"></p>
+                <div class="tp-fields">
+                    <label>Chủ đề<select id="tp-task-topic"></select></label>
+                    <label>Trạng thái<select id="tp-task-status"></select></label>
+                </div>
+                <div id="tp-detail-subs"></div>
                 <div class="todo-date-modal-fields">
                     <div class="todo-date-field">
                         <label for="modal-task-start-date" data-i18n="startDate">Bắt đầu:</label>
@@ -1007,6 +986,7 @@
                     </div>
                 </div>
 
+                <button type="button" id="modal-task-date-clear" class="tp-link">Xóa ngày và nhắc nhở</button>
                 <!-- Todo Reminder Section -->
                 <div class="todo-reminder-section" id="todo-reminder-section">
                     <div class="todo-reminder-header">
@@ -1041,7 +1021,7 @@
                 </div>
             </div>
             <div class="modal-footer" style="justify-content: space-between;">
-                <button class="modal-btn secondary" id="modal-task-date-clear" data-i18n="clearDates" style="color: var(--accent-red);">Xóa ngày giờ</button>
+                <button type="button" id="tp-delete" class="tp-link">Xóa việc</button>
                 <div style="display: flex; gap: 8px;">
                     <button class="modal-btn secondary" id="modal-task-date-cancel" data-i18n="cancel">Hủy</button>
                     <button class="modal-btn primary" id="modal-task-date-save" data-i18n="save">Lưu</button>
@@ -1199,7 +1179,8 @@
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=7"></script>
     <script src="freedom.js?v=5"></script>
-    <script src="app.js?v=2.36"></script>
+    <script src="todo-planner.js?v=1"></script>
+    <script src="app.js?v=2.37"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

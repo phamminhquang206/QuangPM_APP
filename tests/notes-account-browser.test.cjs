@@ -215,6 +215,7 @@ const schedule=[['07:00–07:15','Wake up']];
             var day = [...store].find(([key]) => key.includes('/days/'))?.[1];
             return !!day?.done?.[0] && day.sleep === 0;
         })()`), true, 'Completes a source quest and autosaves an explicit zero');
+        await require('./todo-planner-browser.cjs')({ evaluate, send, sessionId, source });
         for (const [width, height] of [[853, 533], [1024, 640], [1280, 800], [1440, 900]]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
             assert.equal(await evaluate(`(function() {
@@ -238,8 +239,8 @@ const schedule=[['07:00–07:15','Wake up']];
                     toggle.getAttribute('aria-expanded') === 'false' &&
                     [...header.querySelectorAll('.tab-label, .app-title')].every(el => !el.getClientRects().length);
                 document.getElementById('tab-todo').click();
-                const cards = [...document.querySelectorAll('#todo-section > .card')];
-                const aligned = cards.every(card => card.offsetWidth === cards[0].offsetWidth && card.offsetWidth > 0);
+                const cards = [...document.querySelectorAll('#todo-section .tp-item')];
+                const aligned = cards.length > 0 && cards.every(card => card.offsetWidth === cards[0].offsetWidth && card.offsetWidth > 0);
                 toggle.click();
                 return collapsed && aligned && header.offsetWidth === originalWidth;
             })()`), true, `Icon-only sidebar and aligned Todo cards at ${width}px`);

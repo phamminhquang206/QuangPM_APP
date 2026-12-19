@@ -1331,29 +1331,17 @@
     // =========================================================
     function TodoList() {
         this.tasks = [];
-        this.filter = 'all';
-        this.expandedTaskIds = new Set();
         this.editingDateTaskId = null;
-        this.editingTaskId = null;
-        this.editingSubtask = null;
         this.activeAlertTaskId = null;
         this._exactTimer = null;
         this._cacheElements();
+        this.planner = new window.TodoPlanner(this, generateId);
         this._bindEvents();
         this._loadTasks();
         this._startScheduler();
     }
 
     TodoList.prototype._cacheElements = function () {
-        this.inputEl = document.getElementById('todo-input');
-        this.dateToggleBtn = document.getElementById('todo-date-toggle-btn');
-        this.datesPickerRow = document.getElementById('todo-dates-picker-row');
-        this.startDateEl = document.getElementById('todo-start-date');
-        this.endDateEl = document.getElementById('todo-end-date');
-        this.dateClearBtn = document.getElementById('todo-date-clear-btn');
-        this.listEl = document.getElementById('todo-list');
-        this.statsEl = document.getElementById('todo-stats');
-
         // Date & Reminder edit modal elements
         this.dateModalOverlay = document.getElementById('todo-date-modal-overlay');
         this.dateModalTaskTitle = document.getElementById('todo-date-modal-task-title');
@@ -1384,24 +1372,6 @@
 
     TodoList.prototype._bindEvents = function () {
         var self = this;
-        document.getElementById('btn-add-todo').addEventListener('click', function () { self._addTask(); });
-        this.inputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') self._addTask(); });
-
-        if (this.dateToggleBtn) {
-            this.dateToggleBtn.addEventListener('click', function () {
-                var isHidden = self.datesPickerRow.style.display === 'none';
-                self.datesPickerRow.style.display = isHidden ? 'flex' : 'none';
-                self.dateToggleBtn.classList.toggle('active', isHidden);
-            });
-        }
-
-        if (this.dateClearBtn) {
-            this.dateClearBtn.addEventListener('click', function () {
-                if (self.startDateEl) self.startDateEl.value = '';
-                if (self.endDateEl) self.endDateEl.value = '';
-            });
-        }
-
         // Date modal events
         if (this.modalDateCloseBtn) this.modalDateCloseBtn.addEventListener('click', function () { self.closeDateModal(); });
         if (this.modalDateCancelBtn) this.modalDateCancelBtn.addEventListener('click', function () { self.closeDateModal(); });
@@ -1470,120 +1440,6 @@
             });
         }
 
-        document.querySelectorAll('.filter-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                self.filter = btn.getAttribute('data-filter');
-                self._render();
-            });
-        });
-
-        // Delegate clicks on listEl
-        this.listEl.addEventListener('click', function (e) {
-            var target = e.target.closest('[data-action]');
-            if (!target) return;
-            var action = target.getAttribute('data-action');
-            var taskId = target.getAttribute('data-task-id');
-            var subtaskId = target.getAttribute('data-subtask-id');
-
-            if (action === 'delete-task' && taskId) {
-                self.deleteTask(taskId);
-            } else if (action === 'edit-task' && taskId) {
-                self.startEditTask(taskId);
-            } else if (action === 'save-edit-task' && taskId) {
-                self.saveEditTask(taskId);
-            } else if (action === 'cancel-edit-task') {
-                self.cancelEditTask();
-            } else if (action === 'toggle-subtasks' && taskId) {
-                self.toggleSubtasksView(taskId);
-            } else if (action === 'edit-dates' && taskId) {
-                self.openDateModal(taskId);
-            } else if (action === 'add-subtask' && taskId) {
-                var input = document.getElementById('subtask-input-' + taskId);
-                if (input && input.value.trim()) {
-                    self.addSubtask(taskId, input.value.trim());
-                    input.value = '';
-                }
-            } else if (action === 'delete-subtask' && taskId && subtaskId) {
-                self.deleteSubtask(taskId, subtaskId);
-            } else if (action === 'edit-subtask' && taskId && subtaskId) {
-                self.startEditSubtask(taskId, subtaskId);
-            } else if (action === 'save-edit-subtask') {
-                self.finishEditSubtask(true);
-            } else if (action === 'cancel-edit-subtask') {
-                self.finishEditSubtask(false);
-            }
-        });
-
-        // Delegate double click on task text to edit
-        this.listEl.addEventListener('dblclick', function (e) {
-            var textEl = e.target.closest('.todo-text');
-            if (textEl) {
-                var taskId = textEl.getAttribute('data-task-id');
-                if (taskId) self.startEditTask(taskId);
-            }
-        });
-
-        // Delegate checkbox changes on listEl
-        this.listEl.addEventListener('change', function (e) {
-            var target = e.target;
-            var action = target.getAttribute('data-action');
-            var taskId = target.getAttribute('data-task-id');
-            var subtaskId = target.getAttribute('data-subtask-id');
-
-            if (action === 'toggle-task' && taskId) {
-                self.toggleTask(taskId);
-            } else if (action === 'toggle-subtask' && taskId && subtaskId) {
-                self.toggleSubtask(taskId, subtaskId);
-            }
-        });
-
-        this.listEl.addEventListener('input', function (e) {
-            if (e.target.classList.contains('subtask-edit-input') && self.editingSubtask) {
-                self.editingSubtask.text = e.target.value;
-            }
-        });
-
-        // Delegate keydown on edit input and subtask inputs
-        this.listEl.addEventListener('keydown', function (e) {
-            if (e.isComposing) return;
-            if (e.target.classList.contains('subtask-edit-input')) {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                    e.preventDefault();
-                    self.finishEditSubtask(e.key === 'Enter');
-                }
-            } else if (e.target.classList.contains('todo-edit-input')) {
-                var taskId = e.target.getAttribute('data-task-id');
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    self.saveEditTask(taskId);
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    self.cancelEditTask();
-                }
-            } else if (e.key === 'Enter' && e.target.classList.contains('subtask-add-input')) {
-                var sTaskId = e.target.getAttribute('data-task-id');
-                if (sTaskId && e.target.value.trim()) {
-                    self.addSubtask(sTaskId, e.target.value.trim());
-                    e.target.value = '';
-                }
-            }
-        });
-
-        // Delegate focusout on edit input to auto-save
-        this.listEl.addEventListener('focusout', function (e) {
-            if (e.target.classList.contains('todo-edit-input') && !e.target.classList.contains('subtask-edit-input')) {
-                var taskId = e.target.getAttribute('data-task-id');
-                var related = e.relatedTarget;
-                if (related && (related.getAttribute('data-action') === 'cancel-edit-task' || related.getAttribute('data-action') === 'save-edit-task')) {
-                    return;
-                }
-                setTimeout(function () {
-                    if (self.editingTaskId === taskId) {
-                        self.saveEditTask(taskId);
-                    }
-                }, 200);
-            }
-        });
     };
 
     TodoList.prototype._checkPermissionUI = function () {
@@ -1599,17 +1455,20 @@
         }
     };
 
-    TodoList.prototype.openDateModal = function (taskId) {
-        var task = this.tasks.find(function (t) { return t.id === taskId; });
+    TodoList.prototype.openDateModal = function (taskId, defaults) {
+        var task = taskId ? this.tasks.find(t => t.id === taskId) :
+            Object.assign(createTodoTask(generateId(), '', '', '', []), defaults);
         if (!task) return;
-        this.editingDateTaskId = taskId;
+        this.newTask = taskId ? null : task;
+        this.editingDateTaskId = task.id;
+        this.planner.prepareEditor(task, !taskId);
         var titleEl = document.getElementById('modal-task-title-input') || this.modalTaskTitleInput;
         if (titleEl) {
             titleEl.value = task.text || '';
         }
         if (this.dateModalTaskTitle) this.dateModalTaskTitle.textContent = task.text || '';
-        if (this.modalStartDate) this.modalStartDate.value = task.startDate || '';
-        if (this.modalEndDate) this.modalEndDate.value = task.endDate || '';
+        if (this.modalStartDate) this.modalStartDate.value = this.planner.dateInput(task.startDate, false);
+        if (this.modalEndDate) this.modalEndDate.value = this.planner.dateInput(task.endDate, true);
 
         var hasReminder = !!(task.reminder && task.reminder.enabled);
         if (this.modalReminderEnable) this.modalReminderEnable.checked = hasReminder;
@@ -1622,26 +1481,30 @@
     TodoList.prototype.closeDateModal = function () {
         if (this.dateModalOverlay) this.dateModalOverlay.classList.remove('active');
         this.editingDateTaskId = null;
+        this.newTask = null;
+        this.planner.draft = null;
+        document.getElementById('tp-detail-subs').replaceChildren();
     };
 
     TodoList.prototype.saveDateFromModal = function () {
-        if (!this.editingDateTaskId) return;
-        var self = this;
-        var task = this.tasks.find(function (t) { return t.id === self.editingDateTaskId; });
-        if (task) {
-            var titleEl = document.getElementById('modal-task-title-input') || this.modalTaskTitleInput;
-            var updatedTitle = titleEl ? titleEl.value.trim() : '';
-            var titleChanged = false;
-            if (updatedTitle && updatedTitle !== task.text) {
-                task.text = updatedTitle;
-                titleChanged = true;
-            }
-            task.startDate = this.modalStartDate ? this.modalStartDate.value : (document.getElementById('modal-task-start-date') ? document.getElementById('modal-task-start-date').value : '');
-            task.endDate = this.modalEndDate ? this.modalEndDate.value : (document.getElementById('modal-task-end-date') ? document.getElementById('modal-task-end-date').value : '');
-
-            var isReminder = this.modalReminderEnable && this.modalReminderEnable.checked;
+        if (!currentUser || !this.editingDateTaskId) return;
+        var task = this.newTask || this.tasks.find(t => t.id === this.editingDateTaskId);
+        if (!task || !this.planner.validateEditor()) return;
+        var start = this.modalStartDate.value;
+        var end = this.modalEndDate.value;
+        var datesChanged = start !== this.planner.dateInput(task.startDate, false) ||
+            end !== this.planner.dateInput(task.endDate, true);
+        var freq = this.modalReminderFreq.value;
+        var isReminder = this.modalReminderEnable.checked;
+        var changed = datesChanged || !!task.reminder?.enabled !== isReminder ||
+            (isReminder && freq !== task.reminder?.frequency);
+        if (datesChanged) {
+            task.startDate = start;
+            task.endDate = end;
+        }
+        // Preserve snoozes and the next occurrence when only the task details change.
+        if (changed) {
             if (isReminder) {
-                var freq = (this.modalReminderFreq && this.modalReminderFreq.value) || 'once';
                 var initialDt = '';
                 if (freq !== 'once' && task.startDate) {
                     initialDt = task.startDate;
@@ -1682,17 +1545,17 @@
                 task.reminder = null;
             }
 
-            this._saveTasks();
-            this._render();
-            this._scheduleNextTimer();
-
-            if (titleChanged && typeof PwaManager !== 'undefined' && PwaManager.showToast) {
-                PwaManager.showToast(t('taskUpdatedToast') || 'Đã cập nhật tên công việc! ✏️', '✏️');
-            } else if (task.endDate || task.startDate || (task.reminder && task.reminder.datetime)) {
-                self._notifyDateSet(task);
-            }
         }
+        this.planner.applyEditor(task);
+        if (this.newTask) {
+            this.tasks.unshift(task);
+            this.planner.resetFilters();
+        }
+        this._saveTasks();
         this.closeDateModal();
+        this._render();
+        this._scheduleNextTimer();
+        if (changed && !task.completed && (task.endDate || task.startDate)) this._notifyDateSet(task);
     };
 
     TodoList.prototype._notifyDateSet = function (task) {
@@ -1739,18 +1602,10 @@
     };
 
     TodoList.prototype.clearDateFromModal = function () {
-        if (!this.editingDateTaskId) return;
-        var self = this;
-        var task = this.tasks.find(function (t) { return t.id === self.editingDateTaskId; });
-        if (task) {
-            task.startDate = '';
-            task.endDate = '';
-            task.reminder = null;
-            this._saveTasks();
-            this._render();
-            this._scheduleNextTimer();
-        }
-        this.closeDateModal();
+        this.modalStartDate.value = '';
+        this.modalEndDate.value = '';
+        this.modalReminderEnable.checked = false;
+        this.modalReminderFields.style.display = 'none';
     };
 
     function createTodoTask(id, text, startDate, endDate, subtasks) {
@@ -1765,33 +1620,6 @@
             createdAt: new Date().toISOString()
         };
     }
-
-    TodoList.prototype._addTask = function () {
-        var text = this.inputEl.value.trim();
-        if (!text || !currentUser) return;
-
-        var startDate = this.startDateEl ? this.startDateEl.value : '';
-        var endDate = this.endDateEl ? this.endDateEl.value : '';
-
-        var task = createTodoTask(generateId(), text, startDate, endDate, []);
-
-        this.tasks.unshift(task);
-        this.inputEl.value = '';
-        this.inputEl.focus();
-
-        if (this.startDateEl) this.startDateEl.value = '';
-        if (this.endDateEl) this.endDateEl.value = '';
-        if (this.datesPickerRow) this.datesPickerRow.style.display = 'none';
-        if (this.dateToggleBtn) this.dateToggleBtn.classList.remove('active');
-
-        this._saveTasks();
-        this._render();
-        this._scheduleNextTimer();
-
-        if (task.endDate || task.startDate) {
-            this._notifyDateSet(task);
-        }
-    };
 
     TodoList.prototype.hasPlanTask = function (turnId) {
         return this.tasks.some(function (task) { return task.id === 'assistant-' + turnId; });
@@ -1815,34 +1643,29 @@
         });
         if (currentUser !== user) return;
         if (!this.hasPlanTask(turnId)) this.tasks.unshift(saved);
-        this.expandedTaskIds.add(saved.id);
+        this.planner.expanded.add(saved.id);
         this._render();
     };
 
-    TodoList.prototype.toggleTask = function (id) {
-        var task = this.tasks.find(function (t) { return t.id === id; });
-        if (task) {
-            task.completed = !task.completed;
-            if (task.completed) {
-                if (this.activeAlertTaskId === id) {
-                    this._closeReminderAlertModal();
-                }
-                if (task.reminder) {
-                    task.reminder.dismissed = true;
-                    if (task.reminder.frequency === 'once') {
-                        task.reminder.completed = true;
-                    }
-                }
-            } else {
-                if (task.reminder) {
-                    task.reminder.completed = false;
-                    task.reminder.dismissed = false;
-                }
-            }
-            this._saveTasks();
-            this._render();
-            this._scheduleNextTimer();
+    TodoList.prototype.setStatus = function (task, status) {
+        var previous = task.completed;
+        task.completed = status === 'done';
+        task.inProgress = status === 'doing';
+        if (previous === task.completed) return;
+        if (task.completed && this.activeAlertTaskId === task.id) this._closeReminderAlertModal();
+        if (task.reminder) {
+            task.reminder.dismissed = task.completed;
+            if (!task.completed || task.reminder.frequency === 'once') task.reminder.completed = task.completed;
         }
+    };
+
+    TodoList.prototype.toggleTask = function (id) {
+        var task = this.tasks.find(t => t.id === id);
+        if (!task) return;
+        this.setStatus(task, task.completed ? 'doing' : 'done');
+        this._saveTasks();
+        this._render();
+        this._scheduleNextTimer();
     };
 
     TodoList.prototype.deleteTask = function (id) {
@@ -1853,7 +1676,7 @@
             confirmText: t('confirmDelete'),
             onConfirm: function () {
                 self.tasks = self.tasks.filter(function (t) { return t.id !== id; });
-                self.expandedTaskIds.delete(id);
+                self.planner.expanded.delete(id);
                 if (self.activeAlertTaskId === id) {
                     self._closeReminderAlertModal();
                 }
@@ -1864,280 +1687,8 @@
         });
     };
 
-    TodoList.prototype.startEditTask = function (id) {
-        if (!id) return;
-        this.editingTaskId = id;
-        this._render();
-    };
-
-    TodoList.prototype.saveEditTask = function (id) {
-        if (!id) return;
-        var input = document.getElementById('todo-edit-input-' + id);
-        var newTitle = input ? input.value.trim() : '';
-        if (!newTitle) {
-            this.cancelEditTask();
-            return;
-        }
-        var task = this.tasks.find(function (t) { return t.id === id; });
-        if (task) {
-            if (task.text !== newTitle) {
-                task.text = newTitle;
-                this._saveTasks();
-                if (typeof PwaManager !== 'undefined' && PwaManager.showToast) {
-                    PwaManager.showToast(t('taskUpdatedToast'), '✏️');
-                }
-            }
-        }
-        this.editingTaskId = null;
-        this._render();
-    };
-
-    TodoList.prototype.cancelEditTask = function () {
-        this.editingTaskId = null;
-        this._render();
-    };
-
-    TodoList.prototype.toggleSubtasksView = function (taskId) {
-        if (this.expandedTaskIds.has(taskId)) {
-            this.expandedTaskIds.delete(taskId);
-        } else {
-            this.expandedTaskIds.add(taskId);
-        }
-        this._render();
-    };
-
-    TodoList.prototype.startEditSubtask = function (taskId, subtaskId) {
-        var task = this.tasks.find(function (item) { return item.id === taskId; });
-        var subtask = task?.subtasks?.find(function (item) { return item.id === subtaskId; });
-        if (!subtask) return;
-        this.editingSubtask = { taskId: taskId, subtaskId: subtaskId, text: subtask.text };
-        this._render();
-        var input = this.listEl.querySelector('.subtask-edit-input');
-        input?.focus();
-        input?.select();
-    };
-
-    TodoList.prototype.finishEditSubtask = function (save) {
-        var edit = this.editingSubtask;
-        if (!edit) return;
-        var input = this.listEl.querySelector('.subtask-edit-input');
-        if (save && (!input || !input.reportValidity())) return;
-        if (save) {
-            var task = this.tasks.find(function (item) { return item.id === edit.taskId; });
-            var subtask = task?.subtasks?.find(function (item) { return item.id === edit.subtaskId; });
-            var text = input.value.trim();
-            if (subtask && subtask.text !== text) {
-                subtask.text = text;
-                this._saveTasks();
-            }
-        }
-        this.editingSubtask = null;
-        this._render();
-        this.listEl.querySelector('[data-action="edit-subtask"][data-task-id="' + CSS.escape(edit.taskId) +
-            '"][data-subtask-id="' + CSS.escape(edit.subtaskId) + '"]')?.focus();
-    };
-
-    TodoList.prototype.addSubtask = function (taskId, text) {
-        if (!text) return;
-        var task = this.tasks.find(function (t) { return t.id === taskId; });
-        if (!task) return;
-        if (!Array.isArray(task.subtasks)) task.subtasks = [];
-        task.subtasks.push({
-            id: generateId(),
-            text: text,
-            completed: false
-        });
-        this.expandedTaskIds.add(taskId);
-        this._saveTasks();
-        this._render();
-    };
-
-    TodoList.prototype.toggleSubtask = function (taskId, subtaskId) {
-        var task = this.tasks.find(function (t) { return t.id === taskId; });
-        if (!task || !Array.isArray(task.subtasks)) return;
-        var sub = task.subtasks.find(function (s) { return s.id === subtaskId; });
-        if (sub) {
-            sub.completed = !sub.completed;
-            this._saveTasks();
-            this._render();
-        }
-    };
-
-    TodoList.prototype.deleteSubtask = function (taskId, subtaskId) {
-        var self = this;
-        showConfirmModal({
-            title: t('confirmModalTitle'),
-            message: t('confirmDeleteSubtaskMsg'),
-            confirmText: t('confirmDelete'),
-            onConfirm: function () {
-                var task = self.tasks.find(function (t) { return t.id === taskId; });
-                if (!task || !Array.isArray(task.subtasks)) return;
-                task.subtasks = task.subtasks.filter(function (s) { return s.id !== subtaskId; });
-                self._saveTasks();
-                self._render();
-            }
-        });
-    };
-
-    TodoList.prototype._getFilteredTasks = function () {
-        if (this.filter === 'completed') return this.tasks.filter(function (t) { return t.completed; });
-        if (this.filter === 'in-progress') return this.tasks.filter(function (t) { return !t.completed; });
-        return this.tasks;
-    };
-
-    function taskIcon(name) {
-        return '<svg class="task-icon" aria-hidden="true"><use href="#task-' + name + '"/></svg>';
-    }
-
     TodoList.prototype._render = function () {
-        var self = this;
-        var activeSubtaskInput = this.listEl.querySelector('.subtask-edit-input:focus');
-        var filtered = this._getFilteredTasks();
-        var total = this.tasks.length;
-        var done = this.tasks.filter(function (t) { return t.completed; }).length;
-        var today = getTodayStr();
-
-        var counts = { all: total, 'in-progress': total - done, completed: done };
-        var percent = total ? Math.round(done * 100 / total) : 0;
-        document.getElementById('todo-percent').textContent = percent + '%';
-        document.getElementById('todo-fill').style.width = percent + '%';
-        document.querySelectorAll('#todo-section .filter-btn').forEach(function (btn) {
-            var active = self.filter === btn.dataset.filter;
-            btn.classList.toggle('active', active);
-            btn.setAttribute('aria-pressed', String(active));
-            btn.dataset.count = counts[btn.dataset.filter];
-        });
-        this.statsEl.textContent = t('statsTemplate').replace('{ip}', total - done).replace('{c}', done).replace('{t}', total);
-        if (filtered.length === 0) {
-            this.listEl.innerHTML = '<div class="todo-empty"><span class="empty-icon">📝</span><p>' + (total === 0 ? t('emptyTasks') : t('noMatch')) + '</p></div>';
-            return;
-        }
-
-        var html = '';
-        filtered.forEach(function (task) {
-            var subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
-            var totalSubs = subtasks.length;
-            var doneSubs = subtasks.filter(function (s) { return s.completed; }).length;
-            var isExpanded = self.expandedTaskIds.has(task.id);
-
-            // Date & Reminder badge
-            var dateStatusCls = '';
-            var dateLabel = '';
-            if (task.startDate || task.endDate) {
-
-                if (task.endDate && !task.completed) {
-                    var endTarget = new Date(task.endDate.indexOf('T') !== -1 ? task.endDate : (task.endDate + 'T23:59:59')).getTime();
-                    var now = Date.now();
-                    var endDayStr = task.endDate.split('T')[0];
-                    if (endTarget < now) {
-                        dateStatusCls = ' overdue';
-                    } else if (endDayStr === today) {
-                        dateStatusCls = ' today';
-                    }
-                }
-
-                if (task.startDate && task.endDate) {
-                    dateLabel = formatDisplayDate(task.startDate) + ' - ' + formatDisplayDate(task.endDate);
-                } else if (task.startDate) {
-                    dateLabel = t('from') + ' ' + formatDisplayDate(task.startDate);
-                } else if (task.endDate) {
-                    dateLabel = t('to') + ' ' + formatDisplayDate(task.endDate);
-                }
-
-                if (dateStatusCls === ' overdue') dateLabel = t('overdueBadge') + ' · ' + dateLabel;
-                if (dateStatusCls === ' today') dateLabel = t('todayBadge') + ' · ' + dateLabel;
-                if (task.reminder?.enabled && !task.reminder.completed && !task.completed) dateLabel += ' 🔔';
-            }
-
-            var dateTitle = t('setTaskDatesAndReminder');
-            var dateBadgeHtml = '<button type="button" class="todo-date-badge' + (dateLabel ? dateStatusCls : ' empty') +
-                '" data-action="edit-dates" data-task-id="' + task.id + '" title="' + dateTitle + '">' +
-                taskIcon('calendar') + (dateLabel ? '<span>' + escapeHtml(dateLabel) + '</span>' :
-                    '<span class="task-hint">' + t('addDate') + '</span>') + '</button>';
-
-            var subtasksToggleHtml = '<button type="button" class="todo-subtasks-toggle' + (totalSubs ? '' : ' empty') +
-                '" data-action="toggle-subtasks" data-task-id="' + task.id + '" aria-expanded="' + isExpanded +
-                '" title="' + t('subtaskLabel') + '">' + taskIcon('list-icon') +
-                (totalSubs ? doneSubs + '/' + totalSubs : '<span class="task-hint">' + t('subtaskLabel') + '</span>') + '</button>';
-
-            // Subtasks container
-            var subtasksListHtml = '';
-            subtasks.forEach(function (sub) {
-                var edit = self.editingSubtask;
-                var attrs = ' data-task-id="' + task.id + '" data-subtask-id="' + sub.id + '"';
-                var body = '<span class="subtask-text">' + escapeHtml(sub.text) + '</span>' +
-                    '<button type="button" class="subtask-edit" data-action="edit-subtask"' + attrs +
-                    ' title="' + t('editSubtask') + '" aria-label="' + t('editSubtask') + '">' + taskIcon('edit') + '</button>' +
-                    '<button type="button" class="subtask-delete" data-action="delete-subtask"' + attrs +
-                    ' title="' + t('confirmDelete') + '" aria-label="' + t('confirmDelete') + '">' + taskIcon('trash') + '</button>';
-                if (isExpanded && edit?.taskId === task.id && edit.subtaskId === sub.id) {
-                    body = '<div class="todo-edit-row">' +
-                        '<input type="text" class="todo-edit-input subtask-edit-input" value="' +
-                        escapeHtml(edit.text).replace(/"/g, '&quot;') + '" aria-label="' + t('editSubtask') +
-                        '" required pattern=".*\\S.*" autocomplete="off" />' +
-                        '<div class="todo-edit-actions">' +
-                        '<button type="button" class="todo-edit-save-btn" data-action="save-edit-subtask" title="' +
-                        t('save') + '" aria-label="' + t('save') + '">✓</button>' +
-                        '<button type="button" class="todo-edit-cancel-btn" data-action="cancel-edit-subtask" title="' +
-                        t('cancel') + '" aria-label="' + t('cancel') + '">✕</button>' +
-                        '</div></div>';
-                }
-                subtasksListHtml += '<div class="subtask-item' + (sub.completed ? ' completed' : '') + '">' +
-                    '<input type="checkbox" class="subtask-checkbox"' + (sub.completed ? ' checked' : '') +
-                    ' data-action="toggle-subtask"' + attrs + ' />' + body + '</div>';
-            });
-
-            var subtasksContainerHtml = '<div class="todo-subtasks-container' + (isExpanded ? ' open' : '') + '">' +
-                '<div class="subtask-list">' + subtasksListHtml + '</div>' +
-                '<div class="subtask-add-row">' +
-                '<input type="text" class="subtask-add-input" id="subtask-input-' + task.id + '" data-task-id="' + task.id + '" placeholder="' + t('addSubtaskPlaceholder') + '" autocomplete="off" />' +
-                '<button class="subtask-add-btn" data-action="add-subtask" data-task-id="' + task.id + '">' + t('addSubtaskBtn') + '</button>' +
-                '</div>' +
-                '</div>';
-
-            var isEditing = self.editingTaskId === task.id;
-            var textOrInputHtml = '';
-            if (isEditing) {
-                textOrInputHtml = '<div class="todo-edit-row">' +
-                    '<input type="text" class="todo-edit-input" id="todo-edit-input-' + task.id + '" data-task-id="' + task.id + '" value="' + escapeHtml(task.text).replace(/"/g, '&quot;') + '" placeholder="' + t('taskTitlePlaceholder') + '" autocomplete="off" />' +
-                    '<div class="todo-edit-actions">' +
-                    '<button type="button" class="todo-edit-save-btn" data-action="save-edit-task" data-task-id="' + task.id + '" title="' + t('save') + '">✓</button>' +
-                    '<button type="button" class="todo-edit-cancel-btn" data-action="cancel-edit-task" data-task-id="' + task.id + '" title="' + t('cancel') + '">✕</button>' +
-                    '</div>' +
-                    '</div>';
-            } else {
-                textOrInputHtml = '<span class="todo-text" data-task-id="' + task.id + '" title="' + t('doubleClickToEdit') + '">' + escapeHtml(task.text) + '</span>';
-            }
-
-            html += '<div class="todo-item' + (task.completed ? ' completed' : '') + (isEditing ? ' editing' : '') + '" data-id="' + task.id + '">' +
-                '<div class="todo-main-row">' +
-                '<input type="checkbox" class="todo-checkbox"' + (task.completed ? ' checked' : '') + ' data-action="toggle-task" data-task-id="' + task.id + '" />' +
-                '<div class="todo-content-col">' +
-                textOrInputHtml +
-                '<div class="todo-meta-row">' + dateBadgeHtml + subtasksToggleHtml + '</div>' +
-                '</div>' +
-                '<div class="todo-actions-wrap">' +
-                '<button type="button" class="todo-edit-btn" data-action="edit-task" data-task-id="' + task.id + '" title="' + t('editTask') + '">' + taskIcon('edit') + '</button>' +
-                '<button type="button" class="todo-delete" data-action="delete-task" data-task-id="' + task.id + '" title="' + t('confirmDelete') + '">' + taskIcon('trash') + '</button>' +
-                '</div>' +
-                '</div>' +
-                subtasksContainerHtml +
-                '</div>';
-        });
-
-        this.listEl.innerHTML = html;
-
-        var subtaskInput = activeSubtaskInput && this.listEl.querySelector('.subtask-edit-input');
-        if (subtaskInput) {
-            subtaskInput.focus({ preventScroll: true });
-            subtaskInput.setSelectionRange(activeSubtaskInput.selectionStart, activeSubtaskInput.selectionEnd);
-        } else if (this.editingTaskId) {
-            var activeInput = document.getElementById('todo-edit-input-' + this.editingTaskId);
-            if (activeInput) {
-                activeInput.focus();
-                activeInput.select();
-            }
-        }
+        this.planner.render();
     };
 
     // Scheduler and high-precision reminder check for tasks
@@ -2605,15 +2156,16 @@
 
     // Firestore persistence
     TodoList.prototype._saveTasks = function () {
-        if (!currentUser) return;
-        userDocRef('data').doc('todos').set({ items: this.tasks });
+        if (!currentUser || !this.planner.ready) return;
+        userDocRef('data').doc('todos').set({ items: this.tasks, topics: this.planner.topics }, { merge: true })
+            .catch(() => PwaManager.showToast('Không lưu được công việc. Hãy kiểm tra kết nối.', '⚠️'));
         this._syncRemindersToWorker();
     };
     TodoList.prototype._loadTasks = function () {
         var self = this;
         var user = currentUser;
         this.tasks = [];
-        this.editingSubtask = null;
+        this.planner.reset();
         this.closeDateModal();
         this._closeReminderAlertModal();
         this._render();
@@ -2623,6 +2175,7 @@
         userDocRef('data').doc('todos').get().then(function (doc) {
             if (currentUser !== user) return;
             self.tasks = (doc.exists && doc.data().items) ? doc.data().items : [];
+            self.planner.load(doc.data()?.topics);
             self._render();
             self._checkReminders();
             self._syncRemindersToWorker();
@@ -2631,7 +2184,10 @@
                 window.__assistantApp.refreshPlans();
             }
         }).catch(function () {
-            if (currentUser === user) self._render();
+            if (currentUser === user) {
+                self.planner.failed = true;
+                self._render();
+            }
         });
     };
 
