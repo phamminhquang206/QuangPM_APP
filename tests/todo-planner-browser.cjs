@@ -36,6 +36,18 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         document.documentElement.dataset.theme='light';
     `);
     assert.equal(await evaluate("document.querySelectorAll('.tp-card').length"),9);
+    assert.equal(await evaluate(`(() => {
+        const toggle = '.tp-card button.tp-ratio';
+        tc(toggle);
+        const list = tq('.tp-card-subs:not([hidden])');
+        if (list.children.length !== 3 || !list.innerText.includes('Viết nhận xét')) return false;
+        list.querySelector('.tp-subtext').click();
+        list.querySelector('.tp-check').click();
+        if (tq(toggle).textContent !== '1/3' || tq(toggle).getAttribute('aria-expanded') !== 'true') return false;
+        tc('.tp-card-subs:not([hidden]) .tp-check');
+        tc(toggle);
+        return tq(toggle).textContent === '2/3' && !tq('.tp-card-subs:not([hidden])') && !tq('#todo-date-modal-overlay.active');
+    })()`),true,'Board checklist opens, updates and collapses without opening details');
     assert.equal(await evaluate("tq('.tp-lane').innerText.includes('Chưa phân loại')"),true);
     for (const [width,height,scale] of [[1601,900,1],[1920,1080,1],[2560,1280,1.5],[3840,2160,1]]) {
         await resize(width,height,scale);
@@ -92,6 +104,23 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         const days=tq('.tp-dates').children.length;
         return days>=28 && days<=31;
     })()`),true,'Calendar month');
+    assert.equal(await evaluate(`(() => {
+        const zoom=tq('#tp-period select');
+        for (const span of ['month','7','14']) {
+            zoom.value=span;zoom.dispatchEvent(new Event('change'));
+            const cells=[...document.querySelectorAll('.tp-time .now')];
+            if (cells.length<2 || cells.length!==document.querySelectorAll('.tp-time').length) return false;
+            if (!cells.slice(1).every(cell=>{
+                const line=getComputedStyle(cell,'::after');
+                return line.pointerEvents==='none' && line.width==='2px' && cell.offsetHeight<=parseFloat(line.height)+1 &&
+                    Math.abs(cell.getBoundingClientRect().left-cells[0].getBoundingClientRect().left)<1;
+            })) return false;
+            tc('#tp-period button[aria-label="Kỳ sau"]');
+            if (tq('.tp-chart .now')) return false;
+            tc('#tp-period button[aria-label="Hôm nay"]');
+        }
+        return true;
+    })()`),true,'Today marker aligns across rows and only appears in the current period');
     assert.equal(await evaluate(`
         tc('#tp-views button:nth-child(3)');
         tq('#tp-search').value='Hoàn thiện';todo._render();

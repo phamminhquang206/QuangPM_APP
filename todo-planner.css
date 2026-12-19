@@ -102,6 +102,11 @@ html[data-theme=light] :is(#todo-section,#todo-date-modal-overlay) {
 .tp-card:hover {border-color:var(--tone)}
 .tp-card .tp-card-name {align-items:flex-start;margin:5px 0 12px;gap:5px}
 .tp-card .tp-meter {margin-bottom:10px}
+#todo-section .tp-card .tp-ratio {padding:0 6px;border-radius:9px;color:var(--tp-accent)}
+#todo-section .tp-card .tp-ratio:is(:hover,[aria-expanded=true]) {background:var(--tp-soft)}
+.tp-card .tp-ratio[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.tp-card-subs {border-top:1px solid var(--glass-border);margin-top:6px;padding-top:4px;cursor:default}
+.tp-card-subs .tp-subtext {overflow-wrap:anywhere;line-height:1.45}
 .tp-between {justify-content:space-between;flex-wrap:wrap}
 .tp-tag {display:inline-block;width:fit-content;max-width:100%;overflow-wrap:anywhere;background:var(--tint);color:var(--ink);padding:4px 7px;border-radius:6px;font-size:.74rem;font-weight:600}
 #todo-section .tp-name {
@@ -159,10 +164,15 @@ button.tp-ratio {min-height:40px}
 .tp-chart {min-width:calc(240px + var(--days) * 36px);overflow:visible}
 .tp-time {display:grid;grid-template-columns:clamp(230px,30cqw,380px) minmax(0,1fr);min-height:46px}
 .tp-fixed {padding:5px 12px;position:sticky;left:0;background:var(--tp-panel);z-index:1}
-.tp-dates {display:grid;grid-template-columns:repeat(var(--days),1fr);position:relative}
+.tp-dates {display:grid;grid-template-columns:repeat(var(--days),1fr);position:relative;isolation:isolate}
 .tp-dates>div {border-left:1px solid var(--glass-border);display:grid;place-content:center;text-align:center;gap:1px;font-size:.74rem}
 .tp-dates .weekend {background:var(--glass-hover)}
-.tp-dates .now {color:var(--tp-accent);background:var(--tp-soft);border-left-color:var(--tp-accent)}
+.tp-dates .now {color:var(--tp-accent);background:var(--tp-soft);position:relative}
+.tp-dates .now::after {
+    content:'';position:absolute;left:50%;transform:translateX(-50%);top:-1px;bottom:0;
+    width:2px;background:var(--tp-accent);box-shadow:0 0 0 1px var(--tp-panel);pointer-events:none;z-index:1;
+}
+.tp-head .now::after {top:auto;bottom:-4px;width:8px;height:8px;border-radius:50%}
 #todo-section .tp-bar {position:absolute;top:0;bottom:0;cursor:grab;touch-action:pan-y;background:none}
 .tp-bar::before,.tp-bar i {position:absolute;display:block;top:calc(50% - 10px);height:20px}
 .tp-bar::before {content:'';inset-inline:2px;border-radius:5px;background:var(--tint);border:1px solid var(--tone)}

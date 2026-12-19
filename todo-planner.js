@@ -123,6 +123,7 @@
             this.drag = null;
             this.draft = null;
             this.expanded = new Set();
+            this.openCards = new Set();
             this.finished = new Set();
             this.topics = [];
             this.pending = new Map();
@@ -222,12 +223,30 @@
                     card.append(box('tp-between', tag(byTopic ? status(t) : this.topic(t)),btn('tp-more','Chi tiết công việc',open,'•••')),
                         box('tp-card-name',check(t, () => this.app.toggleTask(t.id)),btn('tp-name',t.text,open)));
                     const foot = box('tp-between', deadline(t));
-                    if (subs(t).length) {
-                        card.append(meter(t));
-                        foot.append(el('span','tp-ratio',icon('child'),done(t) + '/' + subs(t).length));
-                    }
                     card.append(foot);
-                    card.onclick = e => { if (!e.target.closest('button')) open(); };
+                    if (subs(t).length) {
+                        foot.before(meter(t));
+                        const ratio = done(t) + '/' + subs(t).length;
+                        const children = box('tp-card-subs');
+                        const toggle = btn('tp-ratio','Việc con ' + ratio + ' · ' + t.text, () => {
+                            if (children.hidden) this.openCards.add(t.id);
+                            else this.openCards.delete(t.id);
+                            showChildren();
+                        },icon('child'),ratio,icon('down'));
+                        const showChildren = () => {
+                            children.hidden = !this.openCards.has(t.id);
+                            toggle.setAttribute('aria-expanded',String(!children.hidden));
+                            if (children.hidden || children.childElementCount) return;
+                            for (const s of subs(t)) {
+                                const tick = check(s, () => { s.completed = !s.completed; this.save(); });
+                                children.append(box('tp-sub' + (s.completed ? ' is-done' : ''),tick,el('span','tp-subtext',s.text)));
+                            }
+                        };
+                        showChildren();
+                        foot.append(toggle);
+                        card.append(children);
+                    }
+                    card.onclick = e => { if (!e.target.closest('button,.tp-card-subs')) open(); };
                     lane.append(card);
                 };
                 active.forEach(add);
