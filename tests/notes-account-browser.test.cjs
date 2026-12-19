@@ -428,6 +428,9 @@ const schedule=[['07:00–07:15','Wake up']];
                     return lib.section.classList.contains('notes-split') === ${width>=768} &&
                         rect.width > 0 && rect.right <= innerWidth+1 && rect.bottom <= innerHeight+1 &&
                         tools.height > 0 && tools.height < 70 && tools.bottom <= innerHeight+1 &&
+                        tools.top >= lib.modalContainer.querySelector('.notion-modal-body').getBoundingClientRect().bottom-1 &&
+                        [...lib.toolbar.querySelectorAll('.nt-bar button')].slice(0,3).every(b=>b.offsetWidth>30 && b.getBoundingClientRect().top>=tools.top) &&
+                        lib.toolbar.querySelectorAll('[data-command="table"]').length===1 &&
                         lib.toolbar.scrollWidth <= lib.toolbar.clientWidth+1 && lib.editingNoteId === 'b';
                 })()`),true,`Notes editor fits after rotation at ${width}px in ${theme}`);
             }
@@ -445,7 +448,7 @@ const schedule=[['07:00–07:15','Wake up']];
             lib.gridEl.querySelectorAll('.note-card').length===2 && !lib.selecting && lib.folderSelect.value==='work'`),true,
             'Moving selected notes updates the folder and the editor');
         assert.equal(await evaluate(`document.getElementById('note-more').click();
-            lib.toolbar.querySelector('[data-command="table"]').offsetWidth > 0`), true, 'More tools exposes table controls');
+            lib.toolbar.querySelector('[data-command="number"]').offsetWidth > 0`), true, 'More tools exposes numbered lists');
         const md = ['### Ethernet', '- **Frame**', '  - Destination', '', '#### Header',
             '| Name | Bytes |', '| --- | --- |', '| MAC | 6 |'].join('\n');
         const nativeHtml = md.split('\n').map((line,i) => i ? '<div>' + (line || '<br>') + '</div>' : line).join('');

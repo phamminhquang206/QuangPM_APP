@@ -17,7 +17,7 @@ module.exports = async function ({evaluate,send,sessionId}) {
         };
         window.gridText=()=>[...tbl().rows].map(row=>[...row.cells].map(c=>c.textContent).join(',')).join(';');
         lib._openModal(null);
-        ed.focus(); btn('▦ Bảng');
+        ed.focus(); btn('Bảng');
         document.querySelector('.nt-matrix button[aria-label="4 cột, 3 hàng"]').click();
         btn('Chèn bảng');
     `);
@@ -26,15 +26,15 @@ module.exports = async function ({evaluate,send,sessionId}) {
         lib._flushDraft(); window.tableId=lib.editingNoteId;`);
     const original='A,B,C,D;1,2,3,4;5,6,7,8;9,10,11,12';
     assert.equal(await evaluate('gridText()'), original);
-    assert.equal(await evaluate(`pick(1,1);btn('Chọn vùng');pick(1,2);btn('▦ Tùy chọn');btn('Cột');btn('Xóa cột');
+    assert.equal(await evaluate(`pick(1,1);btn('Chọn vùng');pick(1,2);btn('Tùy chọn');btn('Cột');btn('Xóa cột');
         ed.querySelectorAll('[data-nt-mark=danger]').length`),8);
     assert.equal(await evaluate("btn('Xác nhận xóa');gridText()"),'A,D;1,4;5,8;9,12');
     assert.equal(await evaluate("btn('↶');gridText()"),original);
     assert.equal(await evaluate("btn('↷');gridText()"),'A,D;1,4;5,8;9,12');
-    assert.equal(await evaluate(`btn('↶');pick(1,2);btn('Chọn vùng');pick(2,2);btn('▦ Tùy chọn');btn('Xóa hàng');btn('Xác nhận xóa');gridText()`),'A,B,C,D;9,10,11,12');
-    assert.equal(await evaluate(`btn('↶');pick(1,1);btn('Chọn vùng');pick(2,2);btn('▦ Tùy chọn');btn('Ô');btn('Gộp ô');
+    assert.equal(await evaluate(`btn('↶');pick(1,2);btn('Chọn vùng');pick(2,2);btn('Tùy chọn');btn('Xóa hàng');btn('Xác nhận xóa');gridText()`),'A,B,C,D;9,10,11,12');
+    assert.equal(await evaluate(`btn('↶');pick(1,1);btn('Chọn vùng');pick(2,2);btn('Tùy chọn');btn('Ô');btn('Gộp ô');
         lib._flushDraft();lib._openModal(tableId);tbl().rows[1].cells[1].rowSpan`),2);
-    assert.equal(await evaluate(`pick(1,1);btn('▦ Tùy chọn');btn('Ô');btn('Tách ô');tbl().rows[2].cells.length`),4);
+    assert.equal(await evaluate(`pick(1,1);btn('Tùy chọn');btn('Ô');btn('Tách ô');tbl().rows[2].cells.length`),4);
     assert.equal(await evaluate(`lib._flushDraft();!noteWrite.items.find(n=>n.id===tableId).contentHtml.includes('data-nt-')`),true);
     await evaluate(`window.confirm=()=>true;document.getElementById('note-colors').click();btn('Lịch sử phiên bản')`);
     assert.equal(await evaluate('document.querySelector(".nt-dialog select").options.length > 0'),true);
@@ -104,8 +104,11 @@ module.exports = async function ({evaluate,send,sessionId}) {
         await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
         assert.equal(await evaluate(`(async()=>{
             await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-            pick(1,1);btn('▦ Tùy chọn');btn('Cột');
-            return ['.nt-panel','.nt-bar','.notion-modal-body'].every(s=>{
+            pick(1,1);btn('Tùy chọn');btn('Cột');
+            const toolbar = lib.toolbar.getBoundingClientRect();
+            const doc = lib.modalContainer.querySelector('.notion-modal-body').getBoundingClientRect();
+            return toolbar.top >= doc.bottom - 1 && toolbar.height > 0 && toolbar.height < 70 &&
+                ['.nt-panel','.nt-bar','.notion-modal-body','#notion-toolbar'].every(s=>{
                 const n=lib.modalContainer.querySelector(s);
                 return n.clientWidth>0 && n.scrollWidth<=n.clientWidth+1;
             });
@@ -119,12 +122,12 @@ module.exports = async function ({evaluate,send,sessionId}) {
         ed.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',cancelable:true,bubbles:true}));
         tbl().rows.length`),5,'Tab creates a final row');
     assert.equal(await evaluate(`btn('↶');gridText()`),original);
-    assert.equal(await evaluate(`pick(1,1);btn('Chọn vùng');pick(2,2);btn('▦ Tùy chọn');btn('Ô');btn('Gộp ô');
-        pick(1,0);btn('▦ Tùy chọn');btn('Xóa hàng');btn('Xác nhận xóa');
+    assert.equal(await evaluate(`pick(1,1);btn('Chọn vùng');pick(2,2);btn('Tùy chọn');btn('Ô');btn('Gộp ô');
+        pick(1,0);btn('Tùy chọn');btn('Xóa hàng');btn('Xác nhận xóa');
         tbl().rows[1].cells[1].textContent`),'2367','Partial row deletion keeps merged content');
     assert.equal(await evaluate(`btn('↶');btn('↶');gridText()`),original);
-    assert.equal(await evaluate(`pick(1,2);btn('▦ Tùy chọn');btn('Cột');btn('← Sang trái');gridText()`),'A,C,B,D;1,3,2,4;5,7,6,8;9,11,10,12');
-    assert.equal(await evaluate(`btn('↶');pick(1,1);btn('▦ Tùy chọn');btn('Cột');
+    assert.equal(await evaluate(`pick(1,2);btn('Tùy chọn');btn('Cột');btn('← Sang trái');gridText()`),'A,C,B,D;1,3,2,4;5,7,6,8;9,11,10,12');
+    assert.equal(await evaluate(`btn('↶');pick(1,1);btn('Tùy chọn');btn('Cột');
         const widthControl=lib.modalContainer.querySelector('.nt-panel input');
         widthControl.value='184';widthControl.dispatchEvent(new Event('change'));
         lib._flushDraft();lib._openModal(tableId);

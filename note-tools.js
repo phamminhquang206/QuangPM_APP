@@ -170,7 +170,8 @@
         const status = el('div', '', 'nt-status');
         status.setAttribute('role','status');
         container.append(dialog, status);
-        $('.notion-modal-header').after(bar, panel);
+        app.toolbar.prepend(bar);
+        app.toolbar.before(panel);
         $('.note-color-picker').before(options);
         let timer, session = 0, current, edge, extending = false, zoomed, drag;
         let lastSave = 0, forceVersion = false, expandedForTable = false;
@@ -409,7 +410,17 @@
         options.append($('.note-color-picker'));
         $('#note-colors').title = 'Tùy chọn ghi chú';
         $('#note-colors').addEventListener('click',() => panel.replaceChildren());
-        const tableButton = button('▦ Bảng', () => current ? menu() : picker());
+        // Reuse the existing table command so there is only one entry point.
+        const tableButton = app.toolbar.querySelector('[data-command="table"]');
+        const tableLabel = el('span', '', 'nt-table-label');
+        tableButton.innerHTML = '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="16" height="16" rx="3"/><path d="M2 8h16M2 13h16M8 2v16"/></svg>';
+        tableButton.append(tableLabel);
+        function tableMode(active) {
+            tableLabel.textContent = active ? 'Tùy chọn' : 'Bảng';
+            tableButton.title = active ? 'Tùy chọn bảng' : 'Chèn bảng';
+            tableButton.setAttribute('aria-label',tableButton.title);
+        }
+        tableMode(false);
         const selectButton = button('Chọn vùng', () => {
             if (scope) dismissQuick();
             extending = !extending;
@@ -430,6 +441,7 @@
         });
         exit.title = 'Thoát bảng';
         bar.append(undo,redo,tableButton,selectButton,zoom,exit);
+        bar.addEventListener('click', () => app.toolbar.removeAttribute('data-panel'));
         function markSelection(cells, danger = false) {
             editor.querySelectorAll('[data-nt-mark]').forEach(n => n.removeAttribute('data-nt-mark'));
             for (const cell of cells) cell.dataset.ntMark = danger ? 'danger' : 'active';
@@ -448,7 +460,7 @@
             container.classList.remove('nt-in-table','nt-zoom');
             editor.querySelectorAll('[data-nt-zoom]').forEach(n => n.removeAttribute('data-nt-zoom'));
             zoom.textContent = 'Mở rộng';
-            tableButton.textContent = '▦ Bảng';
+            tableMode(false);
             app.activeTable = app.activeTableCell = null;
         }
         function toggleZoom() {
@@ -495,7 +507,7 @@
             selectButton.setAttribute('aria-pressed','false');
             container.classList.add('nt-in-table');
             panel.replaceChildren();
-            tableButton.textContent = '▦ Tùy chọn';
+            tableMode(true);
             queueHandles();
             try { markSelection(selection().cells); } catch (error) { leaveTable(); message(error.message); }
         }
