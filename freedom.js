@@ -205,6 +205,77 @@
         return node;
     }
 
+    function lineIcon(path) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('class', 'freedom-icon');
+        const shape = document.createElementNS(svg.namespaceURI, 'path');
+        shape.setAttribute('d', path);
+        svg.append(shape);
+        return svg;
+    }
+
+    function questIcon(title) {
+        const icons = [
+            [/buổi sáng|thức dậy|morning/i, 'M2 17h20M5 21h14M6 14a6 6 0 0 1 12 0M12 2v3M3 6l2 2M21 6l-2 2'],
+            [/buổi tối|ngủ|sleep|tối/i, 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z'],
+            [/tập|chạy|thể dục|exercise|gym/i, 'M2 10v4M5 7v10M8 9v6M8 12h8M16 9v6M19 7v10M22 10v4'],
+            [/đọc|sách|học|study/i, 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+            [/việc|work|tập trung/i, 'M5 5h14v12H5zM2 20h20']
+        ];
+        return lineIcon(icons.find(([match]) => match.test(title))?.[1] ||
+            'M5 21V4m0 1c5-5 9 5 14 0v10c-5 5-9-5-14 0');
+    }
+
+    function dailyProgress(points, max) {
+        const pct = max ? Math.round(points / max * 100) : 0;
+        const card = element('article', null, 'freedom-progress');
+        const ring = element('div', pct + '%', 'freedom-ring');
+        ring.style.setProperty('--score', pct + '%');
+        ring.setAttribute('aria-hidden', 'true');
+        card.append(ring, stack(element('strong', points + ' / ' + max + ' XP'),
+            element('span', pct === 100 ? 'Đã hoàn thành' : 'Tiến độ trong ngày')));
+        return card;
+    }
+
+    function dailyCheckIn(data, write) {
+        const mood = element('div', null, 'freedom-mood');
+        mood.setAttribute('role', 'group');
+        mood.setAttribute('aria-label', 'Tâm trạng');
+        const smiles = ['M8 17Q12 11 16 17', 'M8 16Q12 13 16 16', 'M8 15h8', 'M8 14Q12 19 16 14', 'M7 14Q12 22 17 14Z'];
+        ['Rất thấp', 'Thấp', 'Bình thường', 'Tốt', 'Rất tốt'].forEach((name, i) => {
+            const selected = data.mood === i + 1;
+            const face = button('', () => write({ mood: selected ? null : i + 1 }), {
+                'aria-label': name, title: name, 'aria-pressed': String(selected), 'data-freedom-focus': 'mood-' + i
+            });
+            face.append(lineIcon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9v1M15 9v1' + smiles[i]));
+            mood.append(face);
+        });
+        const sleep = field('', data.sleep, 'number', sleep => write({ sleep: numberInRange(sleep, 0, 24) }),
+            { min: 0, max: 24, step: 0.25, 'aria-label': 'Số giờ ngủ', placeholder: '—', inputmode: 'decimal' });
+        const hours = sleep.firstChild;
+        hours.dataset.freedomFocus = 'hours';
+        const controls = element('div', null, 'freedom-hours');
+        const adjust = delta => button(delta > 0 ? '+' : '−', () => {
+            const next = Number(hours.value) + delta;
+            hours.value = Math.min(24, Math.max(0, next));
+            hours.dispatchEvent(new Event('change'));
+        }, { 'aria-label': (delta > 0 ? 'Tăng' : 'Giảm') + ' 15 phút', 'data-freedom-focus': 'hours' + delta });
+        controls.append(adjust(-0.25), sleep, adjust(0.25));
+        const row = (title, control) => {
+            const node = element('div', null, 'freedom-checkin-row');
+            node.append(element('span', title), control);
+            return node;
+        };
+        const card = box('Check-in', row('Tâm trạng', mood), row('Số giờ ngủ', controls),
+            field('', data.note, 'textarea', note => write({ note }), {
+                rows: 3, placeholder: 'Điều đáng nhớ hôm nay…', 'aria-label': 'Hôm nay có điều gì đáng nhớ?'
+            }));
+        card.classList.add('freedom-checkin');
+        return card;
+    }
+
     function pairs(rows) {
         const list = element('dl', null, 'freedom-pairs');
         for (const [label, ...items] of rows) {
@@ -330,7 +401,7 @@
             this.status('Đang đồng bộ…');
             try {
                 await workspace.collection(kind).doc(id).set(fields, { merge: true });
-                if (workspace === this.workspace) this.status('Đã lưu vào Firebase.');
+                if (workspace === this.workspace) this.status('Đã lưu');
                 return workspace === this.workspace;
             } catch {
                 if (workspace === this.workspace) {
@@ -441,8 +512,14 @@
             }
             const nav = tabs(screens, this.view, selected => { this.view = selected; this.render(); }, 'Project Freedom');
             header.append(nav);
+            if (this.view === 'today') header.append(this.dayPicker());
             const content = this.loaded ? this[this.view + 'View']() : element('p', 'Đang tải tiến độ…');
-            this.panel.replaceChildren(header, this.statusNode, content);
+            if (this.view === 'today' && this.loaded) {
+                content.querySelector('.freedom-checkin').append(this.statusNode);
+                this.panel.replaceChildren(header, content);
+            } else {
+                this.panel.replaceChildren(header, this.statusNode, content);
+            }
             for (const node of this.panel.querySelectorAll('details')) {
                 if (openFolds.has(node.firstChild.textContent)) node.open = true;
             }
@@ -458,6 +535,28 @@
             return node;
         }
 
+        dayPicker() {
+            const picker = element('div', null, 'freedom-day-picker');
+            const change = day => {
+                if (!validDay(day)) return;
+                this.day = day;
+                this.render();
+            };
+            const step = delta => {
+                const btn = button('', () => change(shift(this.day, delta)), {
+                    'aria-label': delta < 0 ? 'Ngày trước' : 'Ngày sau', 'data-freedom-focus': 'day' + delta
+                });
+                btn.append(lineIcon(delta < 0 ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'));
+                return btn;
+            };
+            const name = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][weekday(this.day)];
+            const date = field(name + ', ' + display(this.day), this.day, 'date', change, { 'aria-label': 'Ngày theo dõi' });
+            date.lastChild.dataset.freedomFocus = 'day-picker';
+            if (this.day !== today()) picker.append(button('Về hôm nay', () => change(today())));
+            picker.append(step(-1), date, step(1));
+            return picker;
+        }
+
         todayView() {
             const day = this.day;
             const data = this.records.days.get(day) || {};
@@ -469,29 +568,22 @@
                 const quest = field('', done, 'checkbox', value => write({ done: { [index]: value } }),
                     off ? { disabled: '' } : {});
                 quest.firstChild.dataset.freedomFocus = 'quest:' + index;
-                quest.append(element('span', title, 'freedom-quest-title'),
+                quest.append(questIcon(title), element('span', title, 'freedom-quest-title'),
                     element('span', off ? 'Không áp dụng' : '+' + xp + ' XP', 'freedom-quest-xp'));
                 quests.append(quest);
             }
             const recovery = field('Ngày nghỉ', rest, 'checkbox', value => write({ rest: value }));
             recovery.classList.add('freedom-recovery');
-            const progress = box('Tiến độ trong ngày', meter(points, max, String(points), '/ ' + max + ' XP'));
-            progress.classList.add('freedom-progress');
-            const overview = element('div', null, 'freedom-overview');
-            overview.append(progress, this.dateControl(day, value => { this.day = value; }, 'Ngày theo dõi',
-                day === today() ? '' : 'Về hôm nay'));
+            const tasks = box('Nhiệm vụ trong ngày', recovery, quests,
+                ...this.plan.reference.quest.notes.slice(0, 1).map(text => element('p', text, 'freedom-hint')));
+            tasks.classList.add('freedom-daily-tasks');
             const schedule = this.plan.reference.day;
-            const checkIn = box('Check-in', field('Tâm trạng', data.mood, 'select', mood => write({ mood: numberInRange(mood, 1, 5) }),
-                    { options: { '': 'Chưa ghi nhận', 1: '1 — Rất thấp', 2: '2 — Thấp', 3: '3 — Bình thường', 4: '4 — Tốt', 5: '5 — Rất tốt' } }),
-                field('Số giờ ngủ', data.sleep, 'number', sleep => write({ sleep: numberInRange(sleep, 0, 24) }),
-                    { min: 0, max: 24, step: 0.25 }),
-                field('Hôm nay có điều gì đáng nhớ?', data.note, 'textarea', note => write({ note }), { rows: 3 }));
-            const cards = element('div', null, 'freedom-columns');
-            cards.append(
-                box('Nhiệm vụ trong ngày', recovery, quests,
-                    ...this.plan.reference.quest.notes.slice(0, 1).map(text => element('p', text, 'freedom-hint'))),
-                stack(checkIn, fold('Lịch ngày làm việc', pairs(schedule.tiles), pairs(this.plan.schedule), ...references(schedule))));
-            return stack(overview, cards);
+            const calendar = fold('Lịch ngày làm việc', pairs(schedule.tiles), pairs(this.plan.schedule), ...references(schedule));
+            const layout = element('div', null, 'freedom-daily');
+            const taskColumn = stack(tasks, calendar);
+            taskColumn.classList.add('freedom-task-column');
+            layout.append(dailyProgress(points, max), taskColumn, dailyCheckIn(data, write));
+            return layout;
         }
 
         weekView() {

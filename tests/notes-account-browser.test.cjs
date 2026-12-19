@@ -192,6 +192,12 @@ const schedule=[['07:00–07:15','Wake up']];
             });
             assistant.user = { uid: 'allowed' };
         `);
+        assert.equal(await evaluate(`
+            document.querySelector('.tab-btn.active[aria-selected="true"][tabindex="0"]')?.id === 'tab-todo' &&
+            document.querySelectorAll('.section.active:not([hidden])').length === 1 &&
+            document.querySelector('.section.active:not([hidden])').id === 'todo-section' &&
+            document.getElementById('pomodoro-section').hidden
+        `), true, 'Todo is selected on initial load');
         assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() => document.getElementById('tab-freedom').hidden)`), true);
         assert.equal(await evaluate(`(async () => {
             await handleUser({ uid: 'allowed', emailVerified: true });
@@ -215,6 +221,20 @@ const schedule=[['07:00–07:15','Wake up']];
             var day = [...store].find(([key]) => key.includes('/days/'))?.[1];
             return !!day?.done?.[0] && day.sleep === 0;
         })()`), true, 'Completes a source quest and autosaves an explicit zero');
+        assert.equal(await evaluate(`(async () => {
+            const panel = document.getElementById('freedom-section');
+            const click = selector => panel.querySelector(selector).click();
+            const start = freedom.day;
+            click('.freedom-mood [aria-label="Tốt"]');
+            click('.freedom-hours [aria-label="Tăng 15 phút"]');
+            if (freedom.assistantToday('allowed').mood !== 4 || freedom.assistantToday('allowed').sleep !== .25) return false;
+            click('.freedom-hours [aria-label="Giảm 15 phút"]');
+            click('[aria-label="Ngày sau"]');
+            if (freedom.day === start || panel.querySelector('.freedom-ring').textContent !== '0%') return false;
+            click('[aria-label="Ngày trước"]');
+            return freedom.day === start && panel.querySelector('.freedom-mood [aria-pressed=true]').title === 'Tốt' &&
+                panel.querySelector('.freedom-hours input').value === '0';
+        })()`), true, 'Freedom check-in and date navigation keep daily records separate');
         await require('./todo-planner-browser.cjs')({ evaluate, send, sessionId, source });
         for (const [width, height] of [[853, 533], [1024, 640], [1280, 800], [1440, 900]]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -245,8 +265,8 @@ const schedule=[['07:00–07:15','Wake up']];
                 return collapsed && aligned && header.offsetWidth === originalWidth;
             })()`), true, `Icon-only sidebar and aligned Todo cards at ${width}px`);
         }
-        for (const width of [320, 390, 1440]) {
-            await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
+        for (const width of [320, 390, 853, 1024, 1440]) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height: width === 853 ? 533 : width === 1024 ? 640 : 900, deviceScaleFactor: 1, mobile: width < 768 }, sessionId);
             assert.equal(await evaluate(`(function() {
                 var tab = document.getElementById('tab-freedom');
                 var panel = document.getElementById('freedom-section');

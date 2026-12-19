@@ -5,7 +5,7 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v105'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v107'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -15,8 +15,10 @@ const ASSETS_TO_CACHE = [
   './push-config.js',
   './todo-planner.css?v=1',
   './todo-planner.js?v=1',
-  './freedom.css?v=4',
-  './freedom.js?v=5',
+  './freedom.css?v=5',
+  './freedom.js?v=6',
+  './freedom-dawn.svg',
+  './freedom-summit.svg',
   './focus-room.css?v=10',
   './focus-room-art.js?v=19',
   './focus-room.js?v=7',

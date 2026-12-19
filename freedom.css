@@ -1,20 +1,45 @@
 #tab-freedom[hidden] { display: none; }
 
 .freedom {
-    --freedom-accent: #6536bd;
-    --freedom-tint: #efe8fc;
-    --freedom-line: #ded6ea;
-    --freedom-gap: clamp(0.875rem, 2vw, 1.25rem);
-    max-width: 74rem;
+    --freedom-accent: #106849;
+    --freedom-tint: #e5f5ea;
+    --freedom-line: #cbded4;
+    --freedom-solid: #087453;
+    --freedom-done: #087453;
+    --freedom-mark: white;
+    --freedom-hero: url('./freedom-dawn.svg');
+    --text-primary: #14372e;
+    --text-secondary: #49665d;
+    --surface-strong: #fffefa;
+    --bg-secondary: #f6f9f5;
+    --glass-border: #d9e5db;
+    --shadow-card: 0 3px 14px #1d483207;
+    --focus-ring: var(--freedom-accent);
+    --freedom-gap: clamp(12px, 1.4vw, 20px);
+    --inset: clamp(14px, 1.6vw, 24px);
+    container: freedom / inline-size;
+    max-width: 78rem;
     margin-inline: auto;
-    padding-block: clamp(0.75rem, 2.5vw, 2rem);
+    padding-block: 12px 24px;
     color: var(--text-primary);
+    color-scheme: light;
 }
 
 html:not([data-theme="light"]) .freedom {
-    --freedom-accent: #d1bcff;
-    --freedom-tint: #30234d;
-    --freedom-line: #493663;
+    color-scheme: dark;
+    --freedom-accent: #c1afff;
+    --freedom-tint: #2d2d51;
+    --freedom-line: #474d72;
+    --freedom-solid: #594fb0;
+    --freedom-done: #51e6c8;
+    --freedom-mark: #0f3434;
+    --freedom-hero: url('./freedom-summit.svg');
+    --text-primary: #f1f4ff;
+    --text-secondary: #b1bcd6;
+    --surface-strong: #171f35;
+    --bg-secondary: #10172b;
+    --glass-border: #303b57;
+    --shadow-card: 0 4px 14px #0308171a;
 }
 
 .freedom-header {
@@ -45,8 +70,7 @@ html:not([data-theme="light"]) .freedom {
 .freedom ol { padding-inline-start: 1.4rem; }
 
 .freedom-stack,
-.freedom-columns,
-.freedom-overview {
+.freedom-columns {
     display: grid;
     align-items: start;
     gap: var(--freedom-gap);
@@ -55,7 +79,7 @@ html:not([data-theme="light"]) .freedom {
 
 .freedom-card {
     min-width: 0;
-    padding: clamp(0.875rem, 2.1vw, 1.5rem);
+    padding: var(--inset);
     background: var(--surface-strong);
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-lg);
@@ -112,7 +136,7 @@ article.freedom-card {
 .freedom-tabs {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 1fr;
+    grid-auto-columns: auto;
     gap: 0.25rem;
     width: fit-content;
     max-width: 100%;
@@ -132,58 +156,18 @@ article.freedom-card {
 }
 
 .freedom-tabs button[aria-pressed='true'] {
-    background: var(--freedom-tint);
-    color: var(--freedom-accent);
+    background: var(--freedom-solid);
+    color: white;
 }
 
 @media (hover: hover) {
-    .freedom-tabs button:hover,
+    .freedom-tabs button[aria-pressed='false']:hover,
     .freedom-date button:hover { background: var(--freedom-tint); }
     .freedom-quests .freedom-check:not(:has(:disabled)):hover { border-color: var(--freedom-accent); }
 }
 
-.freedom-overview {
-    align-items: stretch;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    overflow: hidden;
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-lg);
-    background: var(--surface-strong);
-    box-shadow: var(--shadow-card);
-}
-
-.freedom .freedom-progress {
-    gap: 0.75rem;
-    background: linear-gradient(120deg, #28144b, #452075 65%, #542c89);
-    color: #fff;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-}
-
-.freedom-progress h3 { color: #eee4ff; font-size: 1rem; }
 .freedom-meter { display: grid; gap: 0.5rem; min-width: 0; }
 .freedom-meter-value { color: var(--freedom-accent); overflow-wrap: anywhere; }
-.freedom-progress .freedom-meter-value {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.375rem;
-    color: #fff;
-    font-size: clamp(2rem, 4vw, 2.75rem);
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-    letter-spacing: -0.04em;
-}
-
-.freedom-meter-value span {
-    color: #e9dbff;
-    font-size: 1rem;
-    font-weight: 600;
-    letter-spacing: normal;
-}
-
 .freedom progress {
     appearance: none;
     display: block;
@@ -199,7 +183,7 @@ article.freedom-card {
 .freedom progress::-webkit-progress-bar { background: transparent; }
 .freedom progress::-webkit-progress-value { background: currentColor; border-radius: 1rem; }
 .freedom progress::-moz-progress-bar { background: currentColor; border-radius: 1rem; }
-.freedom-progress progress { background: #fff3; color: #d6bcff; }
+
 
 .freedom-date {
     display: flex;
@@ -213,12 +197,6 @@ article.freedom-card {
 
 .freedom-date label { flex: 1 1 9.5rem; font-size: 0.875rem; }
 .freedom-date input { min-height: 44px; font-size: 1rem; }
-.freedom-overview .freedom-date {
-    padding: clamp(0.875rem, 2.1vw, 1.5rem);
-    align-content: center;
-    justify-self: stretch;
-}
-
 .freedom .freedom-check {
     display: flex;
     align-items: center;
@@ -232,50 +210,8 @@ article.freedom-card {
     height: 1.2rem;
     flex: none;
     margin: 0;
-    accent-color: var(--accent-purple);
+    accent-color: var(--freedom-done);
     cursor: inherit;
-}
-
-.freedom-quests { display: grid; gap: 0.375rem; }
-
-.freedom-quests .freedom-check,
-.freedom .freedom-recovery {
-    min-height: 48px;
-    padding: 0.5rem 0.625rem;
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-sm);
-}
-
-.freedom .freedom-recovery {
-    justify-self: start;
-    min-height: 44px;
-    background: var(--bg-secondary);
-}
-
-.freedom-quests .freedom-check:has(:checked),
-.freedom .freedom-recovery:has(:checked) {
-    background: var(--freedom-tint);
-    border-color: var(--freedom-line);
-}
-
-.freedom-quests .freedom-check:has(:disabled) { color: var(--text-secondary); cursor: default; }
-.freedom-quest-title { flex: 1; min-width: 0; }
-.freedom-quest-xp {
-    flex: none;
-    max-width: 35%;
-    padding: 0.2rem 0.5rem;
-    border-radius: 1rem;
-    background: var(--freedom-tint);
-    color: var(--freedom-accent);
-    font-size: 0.75rem;
-    text-align: center;
-    font-weight: 720;
-    font-variant-numeric: tabular-nums;
-}
-
-.freedom-check:has(:disabled) .freedom-quest-xp {
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
 }
 
 .freedom .freedom-hint,
@@ -295,25 +231,235 @@ article.freedom-card {
 .freedom-pairs dt { font-weight: 650; overflow-wrap: anywhere; }
 .freedom-pairs dd { margin: 0; }
 
-@media (min-width: 640px) {
-    .freedom-overview { grid-template-columns: minmax(0, 1fr) minmax(12rem, 28%); }
-}
+/* Keep the app shell intact while giving Freedom its own palette. */
+body:has(#app-container:not([style*="display: none"]) #freedom-section.active) { background: #f6f7f0; }
+html:not([data-theme="light"]) body:has(#app-container:not([style*="display: none"]) #freedom-section.active) { background: #0e1528; }
+body:has(#app-container:not([style*="display: none"]) #freedom-section.active) .bg-orbs { display: none; }
 
-@media (max-width: 639px) {
-    .freedom-overview .freedom-date label {
-        grid-template-columns: minmax(0, 1fr) minmax(9rem, 1.2fr);
-        align-items: center;
-    }
+.freedom-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
-
-@media (min-width: 840px) {
-    .freedom-columns { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.freedom-header { gap: 10px; }
+.freedom-header h2 { flex: 1 0 100%; font-size: clamp(1.35rem, 3cqi, 2rem); }
+.freedom-header .freedom-tabs { width: 100%; }
+.freedom-tabs button { border-radius: 9px; padding-inline: clamp(4px, 1.5cqi, 18px); }
+.freedom-day-picker { display: flex; align-items: center; width: 100%; justify-content: center; flex-wrap: wrap; }
+.freedom-day-picker button {
+    display: grid;
+    place-items: center;
+    color: var(--freedom-accent);
+    border: 0;
+    background: transparent;
+    min-width: 44px;
+    font-size: .825rem;
+    padding: 5px;
 }
-
-@media (max-width: 560px) {
-    .freedom-header .freedom-tabs { width: 100%; }
+.freedom-day-picker button:hover { background: var(--freedom-tint); }
+.freedom-day-picker label {
+    position: relative;
+    min-height: 44px;
+    align-items: center;
+    padding: 0 8px;
+    font-size: .9rem;
+    font-weight: 650;
+    border-radius: 6px;
 }
-
+.freedom-day-picker label:focus-within { outline: 2px solid var(--focus-ring); }
+.freedom-day-picker input {
+    cursor: pointer;
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    opacity: 0;
+}
+.freedom-day-picker input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    margin: 0;
+    padding: 0;
+}
+.freedom-daily {
+    display: grid;
+    gap: var(--freedom-gap);
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "progress" "tasks" "checkin" "schedule";
+}
+.freedom-task-column { display: contents; }
+.freedom-daily-tasks { grid-area: tasks; }
+.freedom-task-column > details { grid-area: schedule; }
+.freedom-progress {
+    grid-area: progress;
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 2cqi, 22px);
+    background: var(--bg-secondary) var(--freedom-hero) center / 100% 100% no-repeat;
+    padding: var(--inset);
+    min-height: clamp(106px, 14cqi, 172px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    container-type: inline-size;
+}
+.freedom-ring {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: clamp(58px, 23cqi, 104px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: conic-gradient(var(--freedom-done) var(--score), color-mix(in srgb, currentColor 13%, transparent) 0);
+    font-size: clamp(1rem, 6cqi, 1.68rem);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.045em;
+}
+.freedom-ring::before {
+    content: "";
+    position: absolute;
+    inset: 9%;
+    background: var(--surface-strong);
+    border-radius: inherit;
+    z-index: -1;
+}
+.freedom-progress .freedom-stack { gap: 3px; font-size: clamp(.75rem, 3.6cqi, .9rem); }
+.freedom-progress strong { font-size: clamp(1rem, 5.4cqi, 1.55rem); letter-spacing: -.04em; }
+.freedom .freedom-daily-tasks {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    padding-block: 10px var(--inset);
+}
+.freedom-daily h3 { font-size: clamp(1rem, 2.1cqi, 1.25rem); letter-spacing: -.025em; }
+.freedom-daily-tasks > :is(.freedom-quests, p) { grid-column: 1 / -1; }
+.freedom .freedom-recovery {
+    flex-direction: row-reverse;
+    font-size: .8rem;
+    gap: 8px;
+    color: var(--text-secondary);
+}
+.freedom .freedom-recovery input {
+    appearance: none;
+    width: 36px;
+    height: 21px;
+    background: #778598;
+    border-radius: 22px;
+    padding: 3px;
+}
+.freedom-recovery input::before { content: ""; display: block; background: white; border-radius: 50%; width: 15px; height: 15px; }
+.freedom .freedom-recovery input:checked { background: var(--freedom-solid); }
+.freedom-recovery input:checked::before { transform: translateX(15px); }
+.freedom-quests { border-top: 1px solid var(--glass-border); }
+.freedom-quests .freedom-check {
+    min-height: clamp(54px, 6cqi, 72px);
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--glass-border);
+    font-size: clamp(.9rem, 1.6cqi, 1rem);
+}
+.freedom-quests .freedom-check:last-child { border-bottom: none; }
+.freedom-quests input[type=checkbox] {
+    appearance: none;
+    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--text-secondary);
+    display: grid;
+    place-content: center;
+}
+.freedom-quests input:checked {
+    background: var(--freedom-done);
+    border-color: var(--freedom-done);
+}
+.freedom-quests input:checked::before {
+    content: "";
+    width: 10px;
+    height: 5px;
+    border: solid var(--freedom-mark);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+}
+.freedom-quest-title { flex: 1; min-width: 0; }
+.freedom-quests :checked ~ .freedom-quest-title { text-decoration: line-through; color: var(--text-secondary); }
+.freedom-quests .freedom-icon { color: var(--text-secondary); }
+.freedom-quests :checked + .freedom-icon { color: var(--freedom-done); }
+.freedom-quest-xp { font-size: .8rem; font-weight: 700; color: var(--freedom-accent); max-width: 29%; text-align: right; }
+.freedom-quests .freedom-check:has(:disabled) { color: var(--text-secondary); cursor: default; }
+.freedom-quests :disabled ~ .freedom-quest-xp { color: var(--text-secondary); font-weight: 500; }
+.freedom .freedom-hint { padding-top: 10px; border-top: 1px solid var(--glass-border); font-size: .82rem; }
+.freedom details.freedom-card { padding-block: 8px; }
+.freedom .freedom-checkin { grid-area: checkin; gap: 10px; }
+.freedom-checkin-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--glass-border);
+    font-size: .9rem;
+    font-weight: 550;
+}
+.freedom-mood, .freedom-hours { display: flex; align-items: center; }
+.freedom-mood button, .freedom-hours button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    width: 44px;
+    font-size: 1.25rem;
+}
+.freedom-mood button { background: none; border: none; color: var(--text-secondary); }
+.freedom-mood .freedom-icon { width: 28px; height: 28px; stroke-width: 1.5; }
+.freedom-mood button[aria-pressed=true] { background: var(--freedom-solid); color: white; border-radius: 50%; }
+.freedom-hours { gap: 6px; }
+.freedom-hours input[type=number] { text-align: center; width: 82px; padding: 4px; appearance: textfield; font-size: 1rem; }
+.freedom-hours input::-webkit-inner-spin-button { appearance: none; }
+.freedom textarea { font-size: 1rem; }
+.freedom .freedom-checkin .freedom-status {
+    display: block;
+    min-height: 1.3em;
+    margin: 0;
+    text-align: right;
+    font-size: .8rem;
+}
+.freedom textarea::placeholder { color: var(--text-secondary); font-weight: 400; }
+html[data-theme="light"] #tab-freedom.active {
+    background: #087453;
+    box-shadow: 0 3px 10px #08745326;
+}
+.freedom .freedom-quest-title { font-weight: 500; }
+@media (prefers-reduced-motion: no-preference) {
+    .freedom-mood button, .freedom-recovery input::before { transition: background .18s, transform .18s; }
+}
+@media (hover: hover) {
+    .freedom-quests .freedom-check:not(:has(:disabled)):hover { background: var(--bg-secondary); }
+    .freedom-mood button[aria-pressed=false]:hover, .freedom-hours button:hover { color: var(--freedom-accent); background: var(--freedom-tint); }
+}
+@container freedom (min-width: 660px) {
+    .freedom-header .freedom-tabs, .freedom-day-picker { width: auto; }
+    .freedom-daily, .freedom-columns { grid-template-columns: minmax(0, 1.45fr) minmax(308px, 1fr); }
+    .freedom-task-column { display: grid; grid-area: tasks; }
+    .freedom-task-column > :is(article, details) { grid-area: auto; }
+    .freedom-daily { grid-template-areas: "tasks progress" "tasks checkin"; grid-template-rows: auto 1fr; }
+}
+@container freedom (min-width: 1100px) {
+    .freedom-header h2 { flex: 0 1 auto; font-size: 1.55rem; }
+}
+@container freedom (max-width: 319px) {
+    .freedom-quests .freedom-icon { display: none; }
+    .freedom .freedom-recovery { gap: 4px; font-size: .75rem; }
+    .freedom-tabs button { font-size: .78rem; }
+    .freedom-day-picker button:first-child:nth-last-child(4) { flex-basis: 100%; }
+}
 @media (prefers-reduced-motion: reduce) {
     #freedom-section { animation: none; }
 }
