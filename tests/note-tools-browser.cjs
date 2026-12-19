@@ -18,9 +18,62 @@ module.exports = async function ({evaluate,send,sessionId}) {
         window.gridText=()=>[...tbl().rows].map(row=>[...row.cells].map(c=>c.textContent).join(',')).join(';');
         lib._openModal(null);
         ed.focus(); btn('Bảng');
-        document.querySelector('.nt-matrix button[aria-label="4 cột, 3 hàng"]').click();
-        btn('Chèn bảng');
     `);
+    const settle = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    const pos = selector => evaluate(`(() => {
+        const n = ${selector}, rect=n.getBoundingClientRect();
+        const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+        return {x,y,hit:n.contains(document.elementFromPoint(x,y))};
+    })()`);
+    const pointer = async (touch, phase, x, y) => {
+        if (touch) await send('Input.dispatchTouchEvent',{
+            type:['touchStart','touchMove','touchEnd'][phase],touchPoints:phase===2?[]:[{x,y}]
+        },sessionId);
+        else await send('Input.dispatchMouseEvent',{
+            type:['mousePressed','mouseMoved','mouseReleased'][phase],x,y,button:phase===1?'none':'left',buttons:phase===2?0:1,clickCount:phase===1?0:1
+        },sessionId);
+    };
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);
+    for (const [width,height] of [[390,844],[1024,640]]) {
+        await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true},sessionId);
+        await settle();
+        const cell = i => pos("document.querySelector('.nt-matrix').children[" + i + "]");
+        const start = await cell(10), end = await cell(42);
+        assert.ok(start.hit && end.hit);
+        await pointer(true,0,start.x,start.y);
+        await pointer(true,2,start.x,start.y);
+        await settle();
+        const size = () => evaluate("[...document.querySelectorAll('.nt-dialog input[type=number]')].map(n=>+n.value)");
+        assert.deepEqual(await size(),[3,2]);
+        await pointer(true,0,start.x,start.y);
+        await pointer(true,1,end.x,end.y);
+        await pointer(true,2,end.x,end.y);
+        await settle();
+        assert.deepEqual(await size(),[3,2],'Swiping across the grid preserves tapped dimensions');
+        await evaluate("document.querySelector('.nt-dialog').close(); btn('Bảng')");
+    }
+    await send('Emulation.setTouchEmulationEnabled',{enabled:false},sessionId);
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},sessionId);
+    await settle();
+    assert.deepEqual(await evaluate(`(() => {
+        const grid = document.querySelector('.nt-matrix');
+        const hover = i => grid.children[i].dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
+        const count = () => grid.querySelectorAll('.on').length;
+        hover(9);
+        const preview = count();
+        const cols = document.querySelector('.nt-dialog input[type=number]');
+        cols.value = 5;
+        cols.dispatchEvent(new Event('input'));
+        hover(47);
+        const typed = count();
+        grid.children[0].click();
+        hover(47);
+        const locked = count();
+        grid.querySelector('[aria-label="4 cột, 3 hàng"]').click();
+        [27,35,43].forEach(hover);
+        return [preview,typed,locked,count()];
+    })()`),[4,10,1,12], 'Mouse movement preserves typed and clicked sizes, including reselection');
+    await evaluate("btn('Chèn bảng')");
     assert.deepEqual(await evaluate('[tbl()?.rows.length,tbl()?.rows[0].cells.length]'),[3,4]);
     await evaluate(`lib._focusEditorNode(tbl().rows[0].cells[0]); pasteGrid('A\\tB\\tC\\tD\\n1\\t2\\t3\\t4\\n5\\t6\\t7\\t8\\n9\\t10\\t11\\t12');
         lib._flushDraft(); window.tableId=lib.editingNoteId;`);
@@ -41,20 +94,6 @@ module.exports = async function ({evaluate,send,sessionId}) {
     await evaluate(`document.querySelector('.nt-dialog select').selectedIndex=document.querySelector('.nt-dialog select').options.length-1;btn('Khôi phục')`);
     assert.equal(await evaluate('gridText()'),original);
     // Direct table controls must work without opening the top panel or editing the note.
-    const settle = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-    const pos = selector => evaluate(`(() => {
-        const n = ${selector}, rect=n.getBoundingClientRect();
-        const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
-        return {x,y,hit:n.contains(document.elementFromPoint(x,y))};
-    })()`);
-    const pointer = async (touch, phase, x, y) => {
-        if (touch) await send('Input.dispatchTouchEvent',{
-            type:['touchStart','touchMove','touchEnd'][phase],touchPoints:phase===2?[]:[{x,y}]
-        },sessionId);
-        else await send('Input.dispatchMouseEvent',{
-            type:['mousePressed','mouseMoved','mouseReleased'][phase],x,y,button:phase===1?'none':'left',buttons:phase===2?0:1,clickCount:phase===1?0:1
-        },sessionId);
-    };
     for (const touch of [false,true]) {
         if (touch) {
             await send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);

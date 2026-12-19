@@ -532,11 +532,18 @@
             app._rememberEditorSelection();
             const body = showDialog('Chèn bảng');
             const matrix = el('div','','nt-matrix');
+            const hint = el('small','Nhấn vào ô để giữ kích thước bảng.');
+            let locked = false;
+            function lockSize() {
+                locked = true;
+                hint.textContent = 'Nhấn ô khác để đổi kích thước.';
+                draw();
+            }
             const fields = el('div','','nt-actions');
             const input = (label, value, max) => {
                 const n = el('input'), l = el('label',label);
                 n.type = 'number'; n.min = 1; n.max = max; n.value = value;
-                n.oninput = draw; l.append(n); fields.append(l);
+                n.oninput = lockSize; l.append(n); fields.append(l);
                 return n;
             };
             const cols = input('Cột',3,100), rows = input('Hàng',3,200);
@@ -545,16 +552,18 @@
             }
             for (let i=0;i<48;i++) {
                 const x = i%8+1, y = Math.floor(i/8)+1;
-                const pick = () => { cols.value=x; rows.value=y; draw(); };
-                const b = button('',pick);
+                const pick = () => { cols.value=x; rows.value=y; };
+                const b = button('',() => { pick(); lockSize(); });
                 b.setAttribute('aria-label',x+' cột, '+y+' hàng');
-                b.onpointerenter = e => { if (e.pointerType === 'mouse') pick(); };
+                b.onpointerenter = e => {
+                    if (!locked && e.pointerType === 'mouse') { pick(); draw(); }
+                };
                 matrix.append(b);
             }
             draw();
             const header = el('input'), first = el('input');
             header.type = first.type = 'checkbox'; header.checked = true;
-            body.append(matrix, fields);
+            body.append(hint, matrix, fields);
             for (const [box,label] of [[header,'Hàng đầu là tiêu đề'],[first,'Cột đầu là tiêu đề']]) {
                 const l = el('label'); l.append(box, label); body.append(l);
             }
