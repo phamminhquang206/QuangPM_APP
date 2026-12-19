@@ -40,6 +40,66 @@ module.exports = async function ({evaluate,send,sessionId}) {
     assert.equal(await evaluate('document.querySelector(".nt-dialog select").options.length > 0'),true);
     await evaluate(`document.querySelector('.nt-dialog select').selectedIndex=document.querySelector('.nt-dialog select').options.length-1;btn('Khôi phục')`);
     assert.equal(await evaluate('gridText()'),original);
+    // Direct table controls must work without opening the top panel or editing the note.
+    const settle = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    const pos = selector => evaluate(`(() => {
+        const n = ${selector}, rect=n.getBoundingClientRect();
+        const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+        return {x,y,hit:n.contains(document.elementFromPoint(x,y))};
+    })()`);
+    const pointer = async (touch, phase, x, y) => {
+        if (touch) await send('Input.dispatchTouchEvent',{
+            type:['touchStart','touchMove','touchEnd'][phase],touchPoints:phase===2?[]:[{x,y}]
+        },sessionId);
+        else await send('Input.dispatchMouseEvent',{
+            type:['mousePressed','mouseMoved','mouseReleased'][phase],x,y,button:phase===1?'none':'left',buttons:phase===2?0:1,clickCount:phase===1?0:1
+        },sessionId);
+    };
+    for (const touch of [false,true]) {
+        if (touch) {
+            await send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);
+            await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true},sessionId);
+        }
+        for (const row of [true,false]) {
+            await evaluate("pick(1,1);tbl().rows[1].cells[1].scrollIntoView({block:'center'})");
+            await settle();
+            const grip=await pos("document.querySelectorAll('.nt-grip')["+(row?0:1)+"]");
+            assert.equal(grip.hit,true,'Grip is reachable');
+            const dest=await pos(row?'tbl().rows[3].cells[1]':'tbl().rows[1].cells[2]');
+            const x=row?grip.x:dest.x, y=row?dest.y:grip.y;
+            if(!touch)await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y},sessionId);
+            await pointer(touch,0,grip.x,grip.y);
+            await pointer(touch,1,(x+grip.x)/2,(y+grip.y)/2);
+            await pointer(touch,1,x,y);
+            await settle();
+            assert.equal(await evaluate("!document.querySelector('.nt-drop').hidden"),true,'Show drop position');
+            await pointer(touch,2,x,y);
+            await settle();
+            assert.equal(await evaluate('gridText()'),row?'A,B,C,D;5,6,7,8;9,10,11,12;1,2,3,4':'A,C,B,D;1,3,2,4;5,7,6,8;9,11,10,12');
+            assert.equal(await evaluate("!document.querySelector('.nt-quick').hidden && !document.querySelector('.nt-panel').childElementCount"),true);
+            assert.equal(await evaluate("btn('↶');gridText()"),original);
+        }
+        await evaluate("pick(1,1)");
+        await settle();
+        const corner=await pos("document.querySelector('.nt-all')");
+        assert.equal(corner.hit,true);
+        await pointer(touch,0,corner.x,corner.y);
+        await pointer(touch,2,corner.x,corner.y);
+        await settle();
+        assert.equal(await evaluate("ed.querySelectorAll('[data-nt-mark]').length"),16,'Select all cells');
+        assert.equal(await evaluate("btn('Xóa');ed.querySelectorAll('[data-nt-mark=danger]').length"),16);
+        assert.equal(await evaluate("btn('Hủy');gridText()"),original);
+        assert.equal(await evaluate("btn('Xóa');btn('Xác nhận xóa');tbl()"),null);
+        assert.equal(await evaluate("btn('↶');gridText()"),original);
+        await evaluate("pick(1,1);document.querySelector('.nt-grip').click()");
+        await settle();
+        await evaluate("btn('Xóa');btn('Xác nhận xóa')");
+        assert.equal(await evaluate('gridText()'),'A,B,C,D;5,6,7,8;9,10,11,12');
+        assert.equal(await evaluate("btn('↶');gridText()"),original);
+    }
+    await send('Emulation.setTouchEmulationEnabled',{enabled:false},sessionId);
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},sessionId);
+    await settle();
     for(const [width,height] of [[320,568],[390,844],[1024,640],[1440,900]]) {
         await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
         assert.equal(await evaluate(`(async()=>{

@@ -192,21 +192,44 @@ html[data-theme="light"] #notes-section .nt-panel button.nt-danger { color: #be1
 /* Avoid animating through a phone-sized split editor during rotation. */
 .app-container:has(#notes-section.active) { transition: none; }
 .nt-handles { position:absolute; inset:0; pointer-events:none; z-index:3; }
-.nt-handles button {
+.nt-handles > button {
     position:absolute; transform:translate(-50%,-50%); pointer-events:auto;
-    display:grid; place-items:center; width:26px; height:26px; border-radius:9px;
+    display:grid; place-items:center; width:32px; height:32px; border-radius:10px;
     border:1px solid var(--line); background:var(--paper); color:var(--ink); cursor:pointer;
-    font:600 16px var(--font); box-shadow:0 2px 8px #0e152818;
+    font:600 17px var(--font); box-shadow:0 2px 6px #0e152814;
 }
-.nt-handles .nt-grip { cursor:grab; touch-action:none; }
-.nt-handles .nt-grip:active { cursor:grabbing; background:var(--tint); }
-#notes-section .nt-in-table .notion-table-container:has([data-nt-mark]) { margin-block:30px; }
-#notes-section .nt-zoom .notion-modal-body { padding-inline:34px; }
-#notes-section .nt-panel:has(.nt-buttons) ~ .nt-handles { display:none; }
+.nt-handles svg { pointer-events:none; }
+.nt-handles .nt-grip {
+    cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; font: 22px/1 system-ui;
+}
+#notes-section .nt-handles > button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.nt-handles .nt-grip:active { cursor:grabbing; }
+.nt-drop { position:absolute; background:var(--ink); border-radius:3px; box-shadow:0 0 0 1px var(--paper); }
+.nt-dragging { cursor:grabbing; }
+.nt-quick {
+    position:absolute; pointer-events:auto; display:flex; align-items:center; gap:3px; padding:4px;
+    width:max-content; max-width:calc(100% - 8px); background:var(--paper); color:var(--text-primary);
+    border:1px solid var(--line); border-radius:14px; box-shadow:0 5px 20px #10162b26;
+    font: 500 13px var(--font);
+}
+.nt-quick strong { padding:0 7px; font-size:13px; }
+.nt-quick button {
+    background:var(--library); color:var(--text-secondary); border:0; border-radius:9px;
+    cursor:pointer; font:600 13px var(--font); min-width:38px; min-height:38px; padding:5px 9px;
+}
+.nt-quick button[aria-label] { font-size:19px; }
+#notes-section .nt-quick :is(.nt-remove,.nt-danger) { color:#fe8093; background:#ef47651a; }
+html[data-theme=light] #notes-section .nt-quick :is(.nt-remove,.nt-danger) { color:#bd2341; }
+#notes-section .nt-quick button:disabled { opacity:.32; cursor:default; }
+#notes-section .nt-in-table .notion-table-container:has([data-nt-mark]) { margin-block:42px !important; }
+#notes-section .nt-zoom .notion-modal-body { padding-inline:38px; }
+#notes-section .nt-panel:not(:empty) ~ .nt-handles { display:none; }
 @media (max-width:900px), (pointer:coarse) {
-    .nt-handles { display:none; }
+    .nt-handles > button { width:36px; height:36px; }
+    .nt-handles .nt-plus { display:none; }
+    #notes-section .nt-in-table .notion-table-container:has([data-nt-mark]) { margin-left:30px !important; width:calc(100% - 30px); }
     #notes-section .nt-zoom .notion-modal-body { padding-inline:10px; }
-    #notes-section .nt-in-table .notion-table-container:has([data-nt-mark]) { margin-block:12px; }
 }
 @media(max-width:365px) {
     #notes-section .nt-bar button { min-width:26px; padding-inline:3px; font-size:11px; }

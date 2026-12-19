@@ -411,6 +411,7 @@
         $('#note-colors').addEventListener('click',() => panel.replaceChildren());
         const tableButton = button('▦ Bảng', () => current ? menu() : picker());
         const selectButton = button('Chọn vùng', () => {
+            if (scope) dismissQuick();
             extending = !extending;
             selectButton.setAttribute('aria-pressed', String(extending));
             if (extending) message('Chạm ô cuối để chọn vùng liên tiếp.');
@@ -434,6 +435,8 @@
             for (const cell of cells) cell.dataset.ntMark = danger ? 'danger' : 'active';
         }
         function leaveTable() {
+            if (gesture) stopGesture();
+            clearQuick();
             panel.replaceChildren();
             markSelection([]);
             if (expandedForTable) app._expand(false);
@@ -472,12 +475,17 @@
             if (!current || !editor.contains(current)) throw Error('Hãy chọn lại ô trong bảng.');
             const table = current.closest('table'), model = readGrid(table);
             const map = bounds(model.grid), a = map.get(current), b = map.get(edge) || a;
-            const top = Math.min(a.top,b.top), bottom = Math.max(a.bottom,b.bottom);
-            const left = Math.min(a.left,b.left), right = Math.max(a.right,b.right);
+            const allRows = scope === 'column' || scope === 'table';
+            const allCols = scope === 'row' || scope === 'table';
+            const top = allRows ? 0 : Math.min(a.top,b.top);
+            const bottom = allRows ? model.grid.length-1 : Math.max(a.bottom,b.bottom);
+            const left = allCols ? 0 : Math.min(a.left,b.left);
+            const right = allCols ? model.grid[0].length-1 : Math.max(a.right,b.right);
             const cells = new Set(model.grid.slice(top,bottom+1).flatMap(row => row.slice(left,right+1)));
             return {table,model,map,top,bottom,left,right,cells};
         }
         function choose(cell, extend = false) {
+            clearQuick();
             if (!cell || !editor.contains(cell)) return leaveTable();
             const table = cell.closest('table');
             if (!extend || current?.closest('table') !== table) current = cell;
@@ -557,7 +565,7 @@
                 catch (err) { message(err.message); }
             };
         }
-        function deleteRange(s, axis) {
+        function deleteRange(s, axis, controls = panel) {
             const {model, top, bottom, left, right} = s;
             const {grid,widths} = model;
             const byRow = axis === 'row';
@@ -567,7 +575,8 @@
             const targets = all ? grid.flat() : byRow ? grid.slice(top,bottom+1).flat() : grid.flatMap(row => row.slice(left,right+1));
             const label = all ? 'toàn bộ bảng' : (byRow ? 'hàng ' : 'cột ') + (start+1) + (count>1 ? '–'+(end+1) : '');
             markSelection(targets,true);
-            panel.replaceChildren(el('strong','Xóa '+label+'?'),button('Hủy',() => {
+            controls.replaceChildren(el('strong','Xóa '+label+'?'),button('Hủy',() => {
+                if (controls===quick) return selectAxis(axis);
                 markSelection(s.cells); panel.replaceChildren();
             }),button('Xác nhận xóa',() => {
                 if (!editor.contains(current) || !app._flushDraft()) return;
@@ -605,8 +614,18 @@
                 if (span.bottom-span.top+1 !== cell.rowSpan || span.right-span.left+1 !== cell.colSpan) throw Error('Hãy tách ô gộp trước khi di chuyển.');
             }
             if (!rowAxis && widths.length) shift(widths);
+            const local = scope === (rowAxis ? 'row' : 'column');
+            const anchor = s.map.get(current);
             s.model.grid = copy;
-            commit(s,rowAxis ? start : s.top,rowAxis ? s.left : start);
+            if (!local) return commit(s,rowAxis ? start : s.top,rowAxis ? s.left : start);
+            const r = rowAxis ? start : anchor.top, c = rowAxis ? anchor.left : start;
+            writeGrid(s.table,s.model);
+            const gridAfter = readGrid(s.table).grid;
+            choose(gridAfter[r][c]);
+            edge = rowAxis ? gridAfter[end][c] : gridAfter[r][end];
+            current.scrollIntoView({block:'nearest',inline:'nearest'});
+            selectAxis(rowAxis?'row':'column');
+            changed();
         }
         function duplicate(s, rowAxis) {
             const {grid,widths} = s.model;
@@ -642,6 +661,7 @@
         }
         function menu() {
             if (!editor.contains(current)) return leaveTable();
+            if (scope) dismissQuick();
             if (panel.childElementCount) { panel.replaceChildren(); markSelection(selection().cells); return; }
             const s = selection();
             const tabs = el('div','','nt-actions'), list = el('div','','nt-buttons');
@@ -701,11 +721,8 @@
                 add('Cột tiêu đề',v=>{ v.table.toggleAttribute('data-first-column'); commit(v); });
                 add('Ghim tiêu đề',v=>{ v.table.toggleAttribute('data-sticky'); commit(v); });
                 add('Tự chia rộng',v=>{ v.model.widths=[]; commit(v); });
-                add('Sao chép',v=>{
-                    const text = v.model.grid.map(row=>row.map(cell=>cell.innerText.replace(/\n/g,' ')).join('\t')).join('\n');
-                    if (!navigator.clipboard) return message('Không thể truy cập bộ nhớ tạm.');
-                    navigator.clipboard.writeText(text).then(()=>message('Đã chép bảng'),()=>message('Không thể truy cập bộ nhớ tạm.'));
-                });
+                add('Chọn toàn bảng',()=>selectAxis('table'));
+                add('Sao chép',v=>copyCells({...v,top:0,left:0,bottom:v.model.grid.length-1,right:v.model.grid[0].length-1}));
                 add('Xuất .md',v=>download(markdown(clean(v.table.outerHTML))));
                 add('Xóa bảng',v=>deleteRange(v,'table'),'nt-danger');
             });
@@ -779,72 +796,245 @@
             return true;
         }
 
-        // Handles stay outside contenteditable, so they cannot enter the document,
-        // clipboard, undo snapshots or the Markdown export.
+        // Anchor the controls to the visible part of the table. None of these
+        // nodes belong to contenteditable or to the stored note.
         const handles = el('div','','nt-handles');
-        handles.hidden = true;
+        const quick = el('div','','nt-quick');
+        const line = el('div','','nt-drop');
+        const body = $('.notion-modal-body');
+        handles.hidden = quick.hidden = line.hidden = true;
         container.append(handles);
-        let frame = 0;
+        let frame = 0, scope = '', gesture = null, dragFrame = 0;
+        const grips = {};
+        function named(label, glyph, action, cls) {
+            const b = button(glyph,action,cls);
+            b.title = label;
+            b.setAttribute('aria-label',label);
+            return b;
+        }
+        function clearQuick() {
+            scope = '';
+            quick.hidden = true;
+            quick.replaceChildren();
+            for (const grip of Object.values(grips)) grip.setAttribute('aria-pressed','false');
+        }
+        function dismissQuick() {
+            clearQuick();
+            if (editor.contains(current)) markSelection(selection().cells);
+        }
+        function copyCells(s) {
+            const rows = s.model.grid.slice(s.top,s.bottom+1);
+            const text = rows.map(row => row.slice(s.left,s.right+1).map(cell =>
+                cell.innerText.replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+            if (!navigator.clipboard) return message('Không thể truy cập bộ nhớ tạm.');
+            navigator.clipboard.writeText(text).then(()=>message('Đã sao chép'),()=>message('Không thể truy cập bộ nhớ tạm.'));
+        }
+        function selectAxis(axis) {
+            if (!editor.contains(current)) return;
+            clearQuick();
+            panel.replaceChildren();
+            scope = axis;
+            const s = selection();
+            markSelection(s.cells);
+            grips[axis].setAttribute('aria-pressed','true');
+            const row = axis === 'row', whole = axis === 'table';
+            const from = row ? s.top : s.left, to = row ? s.bottom : s.right;
+            quick.append(el('strong',whole ? 'Cả bảng' : (row?'Hàng ':'Cột ')+(from+1)+(to>from?'–'+(to+1):'')));
+            if (!whole) {
+                for (const step of [-1,1]) {
+                    const arrow = named(row ? step<0?'Lên':'Xuống' : step<0?'Sang trái':'Sang phải',
+                        row ? step<0?'↑':'↓' : step<0?'←':'→',guard(v=>move(v,row,step)));
+                    const length = row ? s.model.grid.length : s.model.grid[0].length;
+                    const header = row ? s.model.header : 0;
+                    arrow.disabled = from+step<header || to+step>=length || from<header;
+                    quick.append(arrow);
+                }
+            } else {
+                quick.append(button('Sao chép',guard(copyCells)));
+            }
+            quick.append(button('Xóa',guard(v=>deleteRange(v,axis,quick)),'nt-remove'),
+                named('Bỏ chọn','×',dismissQuick));
+            quick.hidden = false;
+            queueHandles();
+        }
+        function visibleArea(table) {
+            const area = body.getBoundingClientRect();
+            const wrap = (table.closest('.notion-table-container') || table).getBoundingClientRect();
+            return {area, left:Math.max(area.left,wrap.left), right:Math.min(area.right,wrap.right),
+                top:Math.max(area.top,wrap.top), bottom:Math.min(area.bottom,wrap.bottom)};
+        }
         function queueHandles() {
-            if (frame) return;
-            frame = requestAnimationFrame(() => {
-                frame = 0;
+            if (!frame) frame=requestAnimationFrame(positionHandles);
+        }
+        function positionHandles() {
+            frame = 0;
+            if (!current || !editor.contains(current) || !app.isEditing || app.section.hidden) {
                 handles.hidden = true;
-                if (!current || !editor.contains(current) || !app.isEditing || app.section.hidden) return;
-                const rect = current.getBoundingClientRect();
-                const area = $('.notion-modal-body').getBoundingClientRect();
-                const wrap = (current.closest('.notion-table-container') || current.closest('table')).getBoundingClientRect();
-                const box = container.getBoundingClientRect();
-                const left = Math.max(area.left,wrap.left), top = Math.max(area.top,wrap.top);
-                const right = Math.min(area.right,wrap.right), bottom = Math.min(area.bottom,wrap.bottom);
-                if (rect.right <= left || rect.left >= right || rect.bottom <= top || rect.top >= bottom || !rect.width) return;
-                const x = (Math.max(rect.left,left)+Math.min(rect.right,right))/2;
-                const y = (Math.max(rect.top,top)+Math.min(rect.bottom,bottom))/2;
-                handles.hidden = false;
-                const points = [[x,top-14],[left-14,y],[Math.min(right+14,area.right-15),y],[x,Math.min(bottom+14,area.bottom-15)]];
-                Array.from(handles.children).forEach((handle,i) => {
-                    handle.style.left = (Math.max(area.left+15,points[i][0])-box.left)+'px';
-                    handle.style.top = (Math.max(area.top+15,points[i][1])-box.top)+'px';
-                });
-            });
+                return;
+            }
+            const rect = current.getBoundingClientRect();
+            const {area,left,right,top,bottom} = visibleArea(current.closest('table'));
+            const box = container.getBoundingClientRect();
+            handles.hidden = right<=left || bottom<=top || !rect.width;
+            if (handles.hidden) return;
+            const x = (Math.max(rect.left,left)+Math.min(rect.right,right))/2;
+            const y = (Math.max(rect.top,top)+Math.min(rect.bottom,bottom))/2;
+            const fit = (n,min,max) => Math.max(min,Math.min(max,n));
+            const place = (node,cx,cy) => {
+                node.style.left = fit(cx-box.left,area.left-box.left+18,area.right-box.left-18)+'px';
+                node.style.top = fit(cy-box.top,area.top-box.top+18,area.bottom-box.top-18)+'px';
+            };
+            const rowVisible = rect.bottom>top && rect.top<bottom;
+            const colVisible = rect.right>left && rect.left<right;
+            grips.row.hidden = !rowVisible && gesture?.axis!=='row';
+            grips.column.hidden = !colVisible && gesture?.axis!=='column';
+            plusRow.hidden = !colVisible || !!scope;
+            plusCol.hidden = !rowVisible || !!scope;
+            const gx = Math.max(area.left+18,left-18), gy = Math.max(area.top+18,top-18);
+            place(grips.table,gx,gy);
+            place(grips.row,gx,Math.max(gy+36,y));
+            place(grips.column,Math.max(gx+36,x),gy);
+            place(plusRow,x,bottom+18);
+            place(plusCol,right+18,y);
+            if (!scope) return;
+            quick.hidden = !!gesture || (scope==='row' && !rowVisible) || (scope==='column' && !colVisible);
+            if (quick.hidden) return;
+            const w=quick.offsetWidth, h=quick.offsetHeight;
+            const qx=scope==='column'? x-w/2 : left+4;
+            let qy=scope==='row'? rect.top-h-6 : gy-h-22;
+            if (qy<area.top+3) qy=scope==='row'?rect.bottom+6:gy+20;
+            quick.style.left=fit(qx,area.left+4,area.right-w-4)-box.left+'px';
+            quick.style.top=fit(qy,area.top+3,area.bottom-h-3)-box.top+'px';
         }
         container.addEventListener('scroll',queueHandles,true);
-        new ResizeObserver(queueHandles).observe($('.notion-modal-body'));
-        for (const rowAxis of [false,true]) {
-            const handle = button(rowAxis?'⠿':'⠶',()=>{panel.replaceChildren(); menu(); if (!rowAxis) panel.querySelectorAll('button')[1].click();},'nt-grip');
-            handle.title = rowAxis?'Kéo để chuyển hàng':'Kéo để chuyển cột';
-            handle.setAttribute('aria-label',handle.title);
-            let start;
-            handle.onpointerdown = e => {
-                if (e.button!==0) return;
-                start = [e.clientX,e.clientY];
-                handle.setPointerCapture(e.pointerId);
-            };
-            handle.onpointercancel = () => { start = null; };
-            handle.onpointerup = e => {
-                if (!start) return;
-                const distance = Math.hypot(e.clientX-start[0],e.clientY-start[1]);
-                start = null;
-                if (distance < 6 || !current) return;
-                const rect=current.getBoundingClientRect();
-                const target=document.elementFromPoint(rowAxis?rect.left+rect.width/2:e.clientX,rowAxis?e.clientY:rect.top+rect.height/2)?.closest('td,th');
-                if (target) guard(s=>{
-                    const box=s.map.get(target);
-                    if (box) move(s,rowAxis,rowAxis?box.top-s.top:box.left-s.left);
-                })();
-            };
-            handles.append(handle);
+        const observer = new ResizeObserver(queueHandles);
+        observer.observe(body);
+        observer.observe(editor);
+        observer.observe(quick);
+
+        function stopGesture() {
+            cancelAnimationFrame(dragFrame);
+            gesture?.listeners.abort();
+            gesture = null;
+            line.hidden = true;
+            handles.classList.remove('nt-dragging');
+            queueHandles();
         }
-        for (const rowAxis of [false,true]) {
-            const plus=button('＋',guard(s=>{
-                const at = (rowAxis?s.bottom:s.right)+1;
-                insertAxis(s.model,rowAxis,at);
-                commit(s,rowAxis?at:s.top,rowAxis?s.left:at);
-            }));
-            plus.title = rowAxis?'Thêm hàng bên dưới':'Thêm cột bên phải';
-            plus.setAttribute('aria-label',plus.title);
-            handles.append(plus);
+        // Measure the logical lanes once. During scrolling only the table origin moves.
+        function lanes(s,row) {
+            const rect = s.table.getBoundingClientRect();
+            if (row) return Array.from(s.table.rows,tr=>{
+                const r=tr.getBoundingClientRect();
+                return [r.top-rect.top,r.bottom-rect.top];
+            });
+            return s.model.grid[0].map((cell,c)=>{
+                const owner = s.model.grid.find(r=>r[c].colSpan===1)?.[c] || cell;
+                const r = owner.getBoundingClientRect();
+                const a = r.left-rect.left+(c-s.map.get(owner).left)*r.width/owner.colSpan;
+                return [a,a+r.width/owner.colSpan];
+            });
         }
+        function previewDrop() {
+            const g=gesture;
+            if (!g?.moving || !editor.contains(g.s.table)) return;
+            const {s,row,positions}=g;
+            const {area,top,bottom,left,right}=visibleArea(s.table);
+            const pos=row?g.y:g.x;
+            const min=row?top:left, max=row?bottom:right;
+            const bounds=s.table.getBoundingClientRect();
+            const origin=row?bounds.top:bounds.left;
+            const first=row?s.top:s.left, last=row?s.bottom:s.right;
+            const low=row?s.model.header:0;
+            const idx=positions.findIndex(pair=>pos-origin<pair[1]);
+            const hit=Math.max(low,idx<0?positions.length-1:idx);
+            g.amount=hit<first?hit-first:hit>last?hit-last:0;
+            const outside=g.x<area.left-30 || g.x>area.right+30 || g.y<area.top-30 || g.y>area.bottom+30;
+            if (outside) g.amount=0;
+            line.hidden=!g.amount;
+            if (g.amount) {
+                const b=container.getBoundingClientRect();
+                const at=origin+positions[hit][g.amount<0?0:1];
+                Object.assign(line.style,{
+                    top: (row?at:top)-b.top+'px', left:(row?left:at)-b.left+'px',
+                    height:(row?3:bottom-top)+'px', width:(row?right-left:3)+'px'
+                });
+            }
+            const delta=pos<min+18?-9:pos>max-18?9:0;
+            if (delta && !outside) {
+                const wrap=s.table.closest('.notion-table-container');
+                const prop=row?'scrollTop':'scrollLeft';
+                const before=wrap?.[prop];
+                if (wrap) wrap[prop]+=delta;
+                if (row && before===wrap?.[prop] && (delta<0 ? top<=area.top+1 : bottom>=area.bottom-1)) body.scrollTop+=delta;
+            }
+            dragFrame=requestAnimationFrame(previewDrop);
+        }
+        for (const axis of ['row','column']) {
+            const row=axis==='row';
+            let suppress=false;
+            const label=row?'Chọn hoặc kéo hàng':'Chọn hoặc kéo cột';
+            const handle=named(label,'',e=>{
+                if (!suppress || !e.detail) selectAxis(axis);
+                suppress=false;
+            },'nt-grip');
+            handle.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" style="transform:rotate('+(row?0:90)+'deg)">'+
+                [4,10,16].map(y=>'<circle cx="7" cy="'+y+'" r="1.6"/><circle cx="13" cy="'+y+'" r="1.6"/>').join('')+'</svg>';
+            grips[axis]=handle;
+            handle.oncontextmenu=e=>e.preventDefault();
+            handle.onpointerdown=e=>{
+                if (e.button!==0 || !e.isPrimary || gesture) return;
+                suppress=false;
+                const listeners = new AbortController();
+                gesture={axis,row,id:e.pointerId,x:e.clientX,y:e.clientY,listeners};
+                const opts={capture:true,signal:listeners.signal};
+                document.addEventListener('pointermove',track,opts);
+                document.addEventListener('pointerup',finish,opts);
+                document.addEventListener('pointercancel',stopGesture,opts);
+                window.addEventListener('blur',stopGesture,opts);
+                // Continue tracking on document if capture is unavailable in a WebView.
+                try { handle.setPointerCapture(e.pointerId); } catch {}
+            };
+            function track(e) {
+                const g=gesture;
+                if (!g || g.id!==e.pointerId) return;
+                if (!g.moving) {
+                    if (Math.abs(row?e.clientY-g.y:e.clientX-g.x)<6) return;
+                    suppress=true;
+                    selectAxis(axis);
+                    g.s=selection();
+                    if (row && g.s.top<g.s.model.header) {
+                        message('Hàng tiêu đề được giữ ở đầu bảng.');
+                        return stopGesture();
+                    }
+                    g.moving=true;
+                    g.positions=lanes(g.s,row);
+                    handles.classList.add('nt-dragging');
+                }
+                g.x=e.clientX; g.y=e.clientY;
+                cancelAnimationFrame(dragFrame);
+                previewDrop();
+            }
+            function finish(e) {
+                const g=gesture;
+                if (!g || g.id!==e.pointerId) return;
+                stopGesture();
+                if (g.moving && g.amount) guard(s=>move(s,row,g.amount))();
+            }
+            handle.onlostpointercapture=e=>{
+                if (gesture?.id===e.pointerId) stopGesture();
+            };
+        }
+        grips.table=named('Chọn toàn bảng','',()=>selectAxis('table'),'nt-all');
+        grips.table.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="16" height="16" rx="3"/><path d="M2 8h16M2 13h16M8 2v16"/></svg>';
+        function plus(row) {
+            return named(row?'Thêm hàng bên dưới':'Thêm cột bên phải','＋',guard(s=>{
+                const at=(row?s.bottom:s.right)+1;
+                insertAxis(s.model,row,at);
+                commit(s,row?at:s.top,row?s.left:at);
+            }),'nt-plus');
+        }
+        const plusRow=plus(true), plusCol=plus(false);
+        handles.append(grips.table,grips.row,grips.column,plusRow,plusCol,quick,line);
         function anchorCell() {
             const anchor = window.getSelection()?.anchorNode;
             if (!anchor || !editor.contains(anchor)) return null;
@@ -923,7 +1113,9 @@
         },true);
         document.addEventListener('keydown',e=>{
             if (e.key!=='Escape' || app.section.hidden || !app.overlay.classList.contains('active') || dialog.open) return;
-            if (panel.childElementCount) {
+            if (gesture) { stopGesture(); dismissQuick(); }
+            else if (scope) dismissQuick();
+            else if (panel.childElementCount) {
                 panel.replaceChildren();
                 if (current) choose(current);
             } else if (zoomed) toggleZoom();
