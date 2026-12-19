@@ -180,7 +180,7 @@ module.exports = async function ({evaluate,send,sessionId}) {
         for (let n=0;n<13;n++) {
             lib._openModal(limitId);lib.titleInput.value='Bản '+n;lib._flushDraft();
         }
-        [...versions.keys()].filter(k=>k.startsWith(limitId+'/')).length`),10,'Version rotation keeps ten slots');
+        afterSync().then(()=>[...versions.keys()].filter(k=>k.startsWith(limitId+'/')).length)`),10,'Version rotation keeps ten slots');
     assert.equal(await evaluate(`document.getElementById('note-colors').click();btn('Lịch sử phiên bản');
         Promise.resolve().then(()=>{btn('Tạo bản sao');return lib.editingNoteId!==limitId && !!tbl()})`),true);
     assert.equal(await evaluate(`(async()=>{
@@ -189,7 +189,7 @@ module.exports = async function ({evaluate,send,sessionId}) {
         const input = lib.modalContainer.querySelector('.nt-options input[type=file]');
         input.files=dt.files;
         await input.onchange();
-        btn('Tạo ghi chú');
+        btn('Tạo ghi chú');await afterSync();
         return formatted() && lib.titleInput.value==='Ethernet' && noteWrite.items[0].originalMarkdown===sampleMd;
     })()`),true,'Import Markdown into a separate note');
     assert.equal(await evaluate(`document.getElementById('note-colors').click();btn('Mục lục');

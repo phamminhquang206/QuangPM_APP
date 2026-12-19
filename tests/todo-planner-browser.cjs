@@ -25,7 +25,9 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
                 subtasks:i%3?[]:['Tổng hợp số liệu','Viết nhận xét','Gửi báo cáo cho nhóm'].map((s,j)=>({text:s,id:String(j),completed:j<2}))}))};
             data.items[0].reminder={enabled:true,frequency:'weekly',datetime:stamp(7)+'T09:00',stage:1};
             data.items.push({id:'old',text:'Việc cũ chưa phân loại',completed:false});
-            function userDocRef(){return {doc:()=>({get:async()=>({exists:true,data:()=>structuredClone(data)}),set:async patch=>{data=structuredClone(patch)}})}}
+            const db={runTransaction:mockTx};
+            window.taskDoc=mockDoc(data,patch=>{data=structuredClone(patch)});
+            function userDocRef(){return {doc:()=>taskDoc}}
             ${source.slice(source.indexOf('    function TodoList()'),source.indexOf('    //  QUICK NOTES'))}
             for(const f of ['_startScheduler','_scheduleNextTimer','_syncRemindersToWorker','_checkReminders','_notifyDateSet']) TodoList.prototype[f]=()=>{};
             return new TodoList();
@@ -150,5 +152,20 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         assert.equal(await evaluate(`tq('#todo-section').scrollWidth<=tq('#todo-section').clientWidth+1 &&
             getComputedStyle(tq('#tp-views')).display===(innerWidth<768?'none':'flex')`),true,'Responsive Todo at '+width);
     }
+    assert.equal(await evaluate(`(async () => {
+        todo.openDateModal('0');
+        todo.modalTaskTitleInput.value='Bản nháp trên máy này';
+        const remote=taskDoc.get().data();
+        remote.items.find(t=>t.id==='0').subtasks[0].completed=true;
+        remote.items.unshift({id:'remote',text:'Thêm trên máy kia',completed:false});
+        taskDoc.remote(remote);
+        if (!tq('#todo-list').innerText.includes('Thêm trên máy kia') ||
+            todo.modalTaskTitleInput.value!=='Bản nháp trên máy này') return false;
+        tc('#modal-task-date-save');
+        await afterSync();
+        const items=taskDoc.get().data().items;
+        const task=items.find(t=>t.id==='0');
+        return task.text==='Bản nháp trên máy này' && task.subtasks[0].completed && items[0].id==='remote';
+    })()`),true,'Live task update preserves an open draft and merges a remote subtask');
     console.log('Todo planner browser checks passed.');
 };

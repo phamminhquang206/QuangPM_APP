@@ -188,4 +188,37 @@ test('completion uses one history entry as the reward receipt and keeps legacy s
     assert.equal(documents.get('pomodoro_history/focus-old').coins, undefined);
     assert.equal(documents.has('pomodoro_history/focus-future'), false);
     assert.equal(historyEntry(session).endedAt, ended);
+    const shared = {...session,id:'shared',shared:true};
+    documents.set('data/focus_session',{active:shared,cancelled:shared.id});
+    assert.equal(await syncCompletion(db,user,shared),false);
+    assert.equal(documents.get('data/focus_room').balance,25);
+    documents.set('data/focus_session',{active:shared});
+    assert.deepEqual(await Promise.all([syncCompletion(db,user,shared),syncCompletion(db,user,shared)]),[true,false]);
+    assert.equal(documents.get('data/focus_room').balance,50);
+    assert.equal(documents.get('data/focus_session').active,null);
+});
+
+test('shared clock starts and cancels on a second device without cancelling a newer session', () => {
+    const room = Object.create(FocusRoom.prototype);
+    const previous = global.localStorage;
+    const storage = new Map();
+    global.localStorage = { setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k) };
+    try {
+        room.prefix = 'test:';
+        room.timer = {state:{session:null}};
+        room.restore = () => { room.timer.state.session=JSON.parse(storage.get('test:active') || 'null'); };
+        const startedAt = Date.now();
+        const active = {id:'first',startedAt,minutes:10,endsAt:startedAt+600000,shared:true};
+        room.receiveClock({active});
+        assert.deepEqual(room.timer.state.session,active);
+        room.receiveClock({active,cancelled:'first'});
+        assert.equal(room.timer.state.session,null);
+        room.receiveClock({active:{...active,id:'second'},cancelled:'first'});
+        assert.equal(room.timer.state.session.id,'second');
+        room.receiveClock({active:null,finished:'second'});
+        assert.equal(room.timer.state.session,null);
+    } finally {
+        if (previous === undefined) delete global.localStorage;
+        else global.localStorage = previous;
+    }
 });

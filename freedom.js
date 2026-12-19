@@ -342,6 +342,17 @@
                 this.workspace = workspace;
                 this.uid = user.uid;
                 this.plan = JSON.parse(snapshot.data()?.planJson || 'null');
+                // A plan can be imported on another device after this tab opened.
+                if (!this.plan) {
+                    this.stops.push(workspace.onSnapshot({includeMetadataChanges:false}, doc => {
+                        if (this.workspace !== workspace || this.plan || !doc.data()?.planJson) return;
+                        this.plan = JSON.parse(doc.data().planJson);
+                        this.render();
+                        this.onChange();
+                    }, error => {
+                        if (this.workspace === workspace && error.code === 'permission-denied') this.clear();
+                    }));
+                }
                 this.tab.hidden = false;
                 const loaded = new Set();
                 for (const kind of kinds) {

@@ -84,6 +84,19 @@ const schedule=[['07:00–07:15','Wake up']];
             return result.result.value;
         };
         await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
+            ${fs.readFileSync(path.join(root,'flow-sync.js'),'utf8')}
+            window.afterSync = () => new Promise(resolve=>setTimeout(resolve,0));
+            window.mockDoc = (value,save) => {
+                let handler;
+                const snapshot = () => ({exists:true,metadata:{},data:()=>structuredClone(value)});
+                return {
+                    onSnapshot(_,cb) { handler=cb; cb(snapshot()); return ()=>{ handler=null; }; },
+                    remote(patch) { value={...value,...structuredClone(patch)};handler?.(snapshot()); },
+                    get:snapshot,
+                    set(patch) { save(patch); this.remote(patch); }
+                };
+            };
+            window.mockTx = cb=>cb({ get:ref=>ref.get(),set:(ref,value)=>ref.set(value),delete:ref=>ref.delete() });
             var style = document.createElement('style'); style.textContent = ${JSON.stringify(css + roomCss + assistantCss + '\n* { animation: none !important; transition: none !important; }')}; document.head.appendChild(style);
             document.getElementById('app-container').classList.remove('hidden');
             document.getElementById('app-container').style.display = '';
@@ -168,7 +181,7 @@ const schedule=[['07:00–07:15','Wake up']];
                     collection: part => ref(path + '/' + part),
                     get: () => path.includes('/allowed') ? Promise.resolve(doc) : Promise.reject({ code: 'permission-denied' }),
                     onSnapshot: (_, handler) => {
-                        var refresh = () => handler({ metadata: { fromCache: false }, docs: [...store.keys()]
+                        var refresh = () => handler({ data:()=>store.get(path), metadata: { fromCache: false }, docs: [...store.keys()]
                             .filter(key => key.startsWith(path + '/')).map(ref) });
                         listeners.set(path, refresh);
                         refresh();
@@ -213,6 +226,12 @@ const schedule=[['07:00–07:15','Wake up']];
             var plan = JSON.parse(store.get('freedom2027/allowed').planJson);
             return plan.daily.length === 5 && !!document.querySelector('[data-freedom-focus="today"]');
         })()`), true, 'Uploads the original HTML as private Firestore data and opens Today');
+        assert.equal(await evaluate(`(() => {
+            // Emulate a second device that was waiting at the import screen.
+            freedom.plan=null;
+            listeners.get('freedom2027/allowed')();
+            return freedom.assistantToday('allowed').ready && !!document.querySelector('[data-freedom-focus="today"]');
+        })()`),true,'A remote plan import unlocks Freedom and its Assistant check-in');
         assert.equal(await evaluate(`(async () => {
             var quest = document.querySelectorAll('#freedom-section input[type=checkbox]')[1];
             quest.click();
@@ -364,12 +383,13 @@ const schedule=[['07:00–07:15','Wake up']];
                 function escapeHtml(value) { const el = document.createElement('div'); el.textContent = value; return el.innerHTML; }
                 var currentUser = null;
                 window.versions = new Map();
-                const db = { batch: () => ({
+                const PwaManager = {showToast:()=>{}};
+                const db = {runTransaction:mockTx, batch: () => ({
                     set: (ref, data) => ref.set(data), delete: ref => ref.delete(), commit: async () => {}
                 }) };
                 function userDocRef(collection) {
                     return { doc: id => collection === 'data' ?
-                        { set: async data => { window.noteWrite = structuredClone(data); } } :
+                        window.noteDoc :
                         { collection: () => ({
                             doc: slot => ({
                                 set: data => versions.set(id+'/'+slot,structuredClone(data)),
@@ -391,8 +411,8 @@ const schedule=[['07:00–07:15','Wake up']];
                     {id:'a',title:'Kế hoạch',contentHtml:'<p>Ghi chú đầu</p>',updatedAt:'2026-01-02'},
                     {id:'b',title:'Du lịch',contentHtml:'<p>'+'x'.repeat(240)+' Đà Lạt</p>',updatedAt:'2026-01-01'}
                 ];
-                library._renderFolders();
-                library._render();
+                window.noteDoc = mockDoc({items:library.notes,folders:[]},value=>window.noteWrite=structuredClone(value));
+                library._loadNotes();
                 document.getElementById('tab-notes').click();
             })();`);
         assert.equal(await evaluate(`window.lib = window.__noteApp; lib.editingNoteId`), 'a');
@@ -407,10 +427,10 @@ const schedule=[['07:00–07:15','Wake up']];
                 getSelection().anchorNode === text && getSelection().anchorOffset === 4;
         })()`), true, 'Autosave preserves caret');
         assert.equal(await evaluate(`lib.titleInput.value='Đã đổi'; lib.query.value='đà lạt';
-            lib.query.dispatchEvent(new Event('input')); lib.editingNoteId==='b' && noteWrite.items[0].title==='Đã đổi'`), true,
+            lib.query.dispatchEvent(new Event('input')); afterSync().then(()=>lib.editingNoteId==='b' && noteWrite.items[0].title==='Đã đổi')`), true,
             'Changing search saves the previous draft and matches text beyond preview');
         assert.equal(await evaluate(`lib.pin.click(); lib.query.value=''; lib.query.dispatchEvent(new Event('input'));
-            lib.gridEl.querySelector('.note-card').dataset.id==='b' && noteWrite.items[1].pinned`), true);
+            afterSync().then(()=>lib.gridEl.querySelector('.note-card').dataset.id==='b' && noteWrite.items[1].pinned)`), true);
         assert.equal(await evaluate(`document.getElementById('notes-view').click();
             lib.section.classList.contains('notes-tiles') && !lib.overlay.classList.contains('active')`), true);
         await evaluate(`document.getElementById('notes-view').click();
@@ -462,7 +482,7 @@ const schedule=[['07:00–07:15','Wake up']];
         assert.equal(await evaluate(`formatted() && !lib._hasUnsavedChanges() &&
             lib.notes.find(n=>n.id==='raw').contentHtml === rawNote`),true,'Recover native line blocks without rewriting stored HTML');
         for (const type of ['text/plain','text/markdown','text/html','native']) {
-            assert.equal(await evaluate(`(() => {
+            assert.equal(await evaluate(`(async () => {
                 lib._openModal(null);
                 lib.titleInput.value='Ethernet';
                 lib._flushDraft();
@@ -478,12 +498,34 @@ const schedule=[['07:00–07:15','Wake up']];
                 }
                 if (!formatted()) return false;
                 lib._flushDraft();
+                await afterSync();
                 const saved=noteWrite.items.find(n=>n.id===lib.editingNoteId);
                 lib._openModal(saved.id);
                 return saved.originalMarkdown===sampleMd && formatted() && !lib._hasUnsavedChanges();
             })()`),true, 'Markdown immediately after paste and after autosave: '+type);
         }
         await require('./note-tools-browser.cjs')({evaluate,send,sessionId});
+        assert.equal(await evaluate(`(async () => {
+            await afterSync();
+            lib._openModal('a');
+            const data=noteDoc.get().data();
+            const note=data.items.find(n=>n.id==='a');
+            note.title='Tiêu đề từ máy khác';
+            noteDoc.remote(data);
+            if (lib.titleInput.value!==note.title) return false;
+            lib.titleInput.value='Đang sửa trên máy này';
+            const editor=lib.contentEditor.firstChild;
+            data.items.find(n=>n.id==='b').title='Thay đổi độc lập';
+            noteDoc.remote(data);
+            if (lib.contentEditor.firstChild!==editor || lib.editingNoteId!=='a') return false;
+            note.title='Sửa đồng thời';
+            noteDoc.remote(data);
+            lib._flushDraft();
+            await afterSync();
+            const items=noteDoc.get().data().items;
+            return items.find(n=>n.id==='a').title==='Sửa đồng thời' &&
+                items.some(n=>n.id!=='a' && n.title==='Đang sửa trên máy này');
+        })()`),true,'Notes refreshes clean editors and keeps both concurrent drafts');
         console.log('Notes workspace browser checks passed.');
     } finally {
         if (socket) socket.close();

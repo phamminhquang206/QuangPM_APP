@@ -5,25 +5,26 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v116'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v117'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css?v=2.46',
-  './app.js?v=2.43',
+  './flow-sync.js?v=1',
+  './app.js?v=2.44',
   './note-tools.js?v=4',
   './note-tools.css?v=3',
   './todo-push.js',
   './push-config.js',
   './todo-planner.css?v=3',
-  './todo-planner.js?v=2',
+  './todo-planner.js?v=3',
   './freedom.css?v=6',
-  './freedom.js?v=7',
+  './freedom.js?v=8',
   './freedom-dawn.svg',
   './freedom-summit.svg',
   './focus-room.css?v=10',
   './focus-room-art.js?v=19',
-  './focus-room.js?v=7',
+  './focus-room.js?v=8',
   './focus-room-assets/room-painted.webp',
   './focus-room-assets/sleeping-person.webp',
   './focus-room-assets/sofa-seated-angled.webp',

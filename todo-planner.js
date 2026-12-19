@@ -130,9 +130,12 @@
             $('tp-topic-dialog').close();
             $('btn-add-todo').disabled = true;
         }
-        load(topics) {
-            this.topics = Array.isArray(topics) ? topics :
+        normalizeTopics(topics) {
+            return Array.isArray(topics) ? topics :
                 ['Công việc','Tài chính','Học tập','Cá nhân'].map((name, color) => ({ id: 'topic-' + color, name, color }));
+        }
+        load(topics) {
+            this.topics = this.normalizeTopics(topics);
             this.ready = true;
             $('btn-add-todo').disabled = false;
         }
@@ -394,6 +397,7 @@
                 const tick = check(s, () => { s.completed = !s.completed; refresh(); });
                 const line = box('tp-sub' + (s.completed ? ' is-done' : ''),tick);
                 const text = el('input','tp-subtext');
+                text.dataset.editKey = JSON.stringify([t.id,s.id]);
                 text.value = s.text;
                 text.setAttribute('aria-label','Tên việc con');
                 text.onchange = () => {
@@ -413,6 +417,7 @@
                 list.append(line);
             });
             const input = el('input','tp-new-sub');
+            input.dataset.editKey = JSON.stringify([t.id]);
             input.placeholder = 'Thêm việc con';
             input.setAttribute('aria-label',input.placeholder);
             input.value = draft ? this.unsavedSub : this.pending.get(t.id) || '';

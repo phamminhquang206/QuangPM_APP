@@ -1129,6 +1129,8 @@
 
     PomodoroTimer.prototype._setAccount = function (account) {
         const uid = account?.uid;
+        this.stopHistory?.();
+        this.stopHistory = null;
         this.historyListEl.innerHTML = '';
         let legacy = null;
         if (uid) {
@@ -1250,7 +1252,8 @@
         var self = this;
         var uid = currentUser.uid;
 
-        userDocRef('pomodoro_history').orderBy('date', 'desc').get().then(function (snap) {
+        if (this.stopHistory) return;
+        this.stopHistory = userDocRef('pomodoro_history').orderBy('date', 'desc').onSnapshot(function (snap) {
             if (currentUser?.uid !== uid) return;
             var history = {};
             snap.forEach(function (doc) {
@@ -1259,7 +1262,9 @@
                 history[d.date].push(d);
             });
             self._renderHistory(history);
-        }).catch(function (e) {
+        }, function (e) {
+            if (currentUser?.uid !== uid) return;
+            self.stopHistory = null;
             console.warn('History load error:', e);
         });
     };
@@ -1481,6 +1486,7 @@
         if (!task) return;
         this.newTask = taskId ? null : task;
         this.editingDateTaskId = task.id;
+        this.editorBase = structuredClone(task);
         this.planner.prepareEditor(task, !taskId);
         var titleEl = document.getElementById('modal-task-title-input') || this.modalTaskTitleInput;
         if (titleEl) {
@@ -1501,6 +1507,7 @@
     TodoList.prototype.closeDateModal = function () {
         if (this.dateModalOverlay) this.dateModalOverlay.classList.remove('active');
         this.editingDateTaskId = null;
+        this.editorBase = null;
         this.newTask = null;
         this.planner.draft = null;
         document.getElementById('tp-detail-subs').replaceChildren();
@@ -1509,7 +1516,13 @@
     TodoList.prototype.saveDateFromModal = function () {
         if (!currentUser || !this.editingDateTaskId) return;
         var task = this.newTask || this.tasks.find(t => t.id === this.editingDateTaskId);
-        if (!task || !this.planner.validateEditor()) return;
+        if (!task) {
+            PwaManager.showToast('Công việc đã bị xóa trên thiết bị khác.', '⚠️');
+            return;
+        }
+        if (!this.planner.validateEditor()) return;
+        const latest = task;
+        if (!this.newTask) task = structuredClone(this.editorBase);
         var start = this.modalStartDate.value;
         var end = this.modalEndDate.value;
         var datesChanged = start !== this.planner.dateInput(task.startDate, false) ||
@@ -1567,6 +1580,10 @@
 
         }
         this.planner.applyEditor(task);
+        if (!this.newTask) {
+            task = FlowSync.merge(this.editorBase,task,latest);
+            this.tasks[this.tasks.indexOf(latest)] = task;
+        }
         if (this.newTask) {
             this.tasks.unshift(task);
             this.planner.resetFilters();
@@ -2196,13 +2213,14 @@
     TodoList.prototype._saveTasks = function (automaticStage = false) {
         if (!currentUser || !this.planner.ready) return;
         var owner = currentUser;
-        userDocRef('data').doc('todos').set({ items: this.tasks, topics: this.planner.topics }, { merge: true })
+        this.taskSync.save({items:this.tasks,topics:this.planner.topics})
             .then(() => { if (!automaticStage && owner === currentUser) window.todoPush?.sync(); })
-            .catch(() => PwaManager.showToast('Không lưu được công việc. Hãy kiểm tra kết nối.', '⚠️'));
+            .catch(() => { /* The listener reports failures for the active account. */ });
         this._syncRemindersToWorker();
     };
     TodoList.prototype._loadTasks = function () {
-        var self = this;
+        this.taskSync?.close();
+        this.taskSync = null;
         var user = currentUser;
         this.tasks = [];
         this.planner.reset();
@@ -2212,21 +2230,39 @@
         this._scheduleNextTimer();
         this._syncRemindersToWorker();
         if (!user) return;
-        userDocRef('data').doc('todos').get().then(function (doc) {
-            if (currentUser !== user) return;
-            self.tasks = (doc.exists && doc.data().items) ? doc.data().items : [];
-            self.planner.load(doc.data()?.topics);
-            self._render();
-            self._checkReminders();
-            self._syncRemindersToWorker();
-            if (window.__assistantApp) {
-                window.__assistantApp.refreshTasks();
-                window.__assistantApp.refreshPlans();
-            }
-        }).catch(function () {
-            if (currentUser === user) {
-                self.planner.failed = true;
-                self._render();
+        this.taskSync = FlowSync.watch({
+            db, ref:userDocRef('data').doc('todos'),
+            initial:{items:[],topics:[]},
+            normalize: data => ({items:data.items || [], topics:this.planner.normalizeTopics(data.topics)}),
+            apply: data => {
+                if (currentUser !== user) return;
+                const active = document.activeElement;
+                const typing = active?.matches('#todo-list .tp-sub input');
+                const key = typing && active.dataset.editKey;
+                const draft = key && [active.value,active.selectionStart,active.selectionEnd];
+                this.tasks = data.items;
+                this.planner.load(data.topics);
+                this._render();
+                if (key) {
+                    const field = Array.from(this.planner.list.querySelectorAll('input')).find(n => n.dataset.editKey === key);
+                    if (field) {
+                        field.focus({preventScroll:true});
+                        field.value = draft[0];
+                        field.setSelectionRange(draft[1],draft[2]);
+                    }
+                }
+                if (this.activeAlertTaskId && !this.tasks.some(t => t.id === this.activeAlertTaskId && !t.completed))
+                    this._closeReminderAlertModal();
+                this._checkReminders();
+                this._scheduleNextTimer();
+                window.__assistantApp?.refreshTasks();
+                window.__assistantApp?.refreshPlans();
+            },
+            error: () => {
+                if (!this.planner.ready) {
+                    this.planner.failed = true;
+                    this._render();
+                } else PwaManager.showToast('Chưa đồng bộ được công việc. Kiểm tra kết nối.', '⚠️');
             }
         });
     };
@@ -4943,31 +4979,23 @@
         } catch (e) {}
 
         var self = this, revision = ++this.revision;
-        this.sync.textContent = 'Đang lưu…';
-        var ref = userDocRef('data').doc('notes');
+        this.sync.textContent = navigator.onLine ? 'Đang lưu…' : 'Chờ kết nối để đồng bộ';
         var payload = { items: this.notes, folders: this.folders };
-        var write;
-        if (checkpoint || removed?.length) {
-            var batch = db.batch(), operations = 1, cleanup = [];
-            batch.set(ref, payload);
-            if (checkpoint) batch.set(checkpoint.ref, checkpoint.data);
-            (removed || []).forEach(function (note) {
-                var history = userDocRef('noteHistory').doc(note.id).collection('versions');
-                for (var i = 0; i < Math.min(10, note.versionCount); i++) {
-                    if (operations >= 450) {
-                        cleanup.push(db.batch());
-                        operations = 0;
-                    }
-                    (cleanup.at(-1) || batch).delete(history.doc(String(i)));
-                    operations++;
-                }
-            });
-            write = batch.commit().then(function () {
-                return Promise.all(cleanup.map(function (part) { return part.commit(); }));
-            });
-        } else {
-            write = ref.set(payload);
+        const deletes = [];
+        for (const note of removed || []) {
+            const history = userDocRef('noteHistory').doc(note.id).collection('versions');
+            for (let i = 0; i < Math.min(10, note.versionCount); i++) deletes.push(history.doc(String(i)));
         }
+        const write = this.noteSync.save(payload, tx => {
+            if (checkpoint) tx.set(checkpoint.ref, checkpoint.data);
+            deletes.slice(0,450).forEach(ref => tx.delete(ref));
+        }).then(async () => {
+            for (let i=450; i<deletes.length; i+=450) {
+                const batch = db.batch();
+                deletes.slice(i,i+450).forEach(ref => batch.delete(ref));
+                await batch.commit();
+            }
+        });
         write.then(function () {
             if (revision === self.revision) self.sync.textContent = '✓ Đã lưu';
         }).catch(function (err) {
@@ -4978,7 +5006,9 @@
     };
 
     NoteApp.prototype._loadNotes = function () {
-        var revision = ++this.revision;
+        this.noteSync?.close();
+        this.noteSync = null;
+        ++this.revision;
         this._closeModal(true);
         this._selectMode(false);
         this.titleInput.value = '';
@@ -5011,29 +5041,51 @@
         } catch (e) {}
 
         if (!currentUser) return;
-        var self = this;
-        userDocRef('data').doc('notes').get().then(function (doc) {
-            if (currentUser !== user || revision !== self.revision || self._hasUnsavedChanges()) return;
-            if (doc.exists && doc.data()) {
-                var openId = self.editingNoteId;
-                if (openId) self._closeModal(true);
-                self.notes = doc.data().items || [];
-                self.folders = doc.data().folders || [];
-                if (openId && self.notes.some(function (n) { return n.id === openId; })) self._openModal(openId);
+        const copy = note => ({...note,id:generateId(),title:(note.title || 'Ghi chú') + ' (bản sao)',versionCount:0});
+        this.noteSync = FlowSync.watch({
+            db, ref:userDocRef('data').doc('notes'),
+            initial:{items:this.notes,folders:this.folders},
+            normalize:data => ({items:data.items || [],folders:data.folders || []}),
+            conflict:copy,
+            apply:data => {
+                if (currentUser !== user) return;
+                const id = this.editingNoteId;
+                const old = id && this.notes.find(n => n.id === id);
+                const incoming = id && data.items.find(n => n.id === id);
+                const folder = this.folderSelect.value;
+                const changed = id && (!incoming || ['title','content','contentHtml','folderId','color']
+                    .some(key => old?.[key] !== incoming[key]));
+                const dirty = changed && (this.composing || this._hasUnsavedChanges());
+                this.notes = data.items;
+                this.folders = data.folders;
+                if (!['all','uncategorized'].includes(this.activeFolderId) &&
+                    !this.folders.some(f => f.id === this.activeFolderId)) this.activeFolderId = 'all';
+                if (dirty && old) {
+                    // Keep the editing DOM (including IME and uploads) attached to the local copy.
+                    const local = copy(old);
+                    this.notes.unshift(local);
+                    this.editingNoteId = local.id;
+                    if (!this.composing && !this.pendingImageUploads) this._flushDraft();
+                    else this._saveNotes();
+                    PwaManager.showToast('Ghi chú đã thay đổi ở máy khác. Đang sửa trên bản sao.', '📝');
+                } else if (changed) {
+                    const body = this.modalContainer.querySelector('.notion-modal-body');
+                    const scroll = body.scrollTop;
+                    if (incoming) this._openModal(id);
+                    else this._closeModal(true);
+                    body.scrollTop = scroll;
+                }
+                if (!changed || dirty) {
+                    this._updateFolderSelectDropdown();
+                    this.folderSelect.value = folder;
+                }
                 try {
-                    localStorage.setItem('flowhub_notes_backup_' + user.uid, JSON.stringify({
-                        items: self.notes,
-                        folders: self.folders
-                    }));
-                } catch (e) {}
-            }
-            self._renderFolders();
-            self._render();
-        }).catch(function (err) {
-            if (currentUser !== user) return;
-            console.error('Error loading notes:', err);
-            self._renderFolders();
-            self._render();
+                    localStorage.setItem('flowhub_notes_backup_' + user.uid, JSON.stringify({items:this.notes,folders:this.folders}));
+                } catch {}
+                this._renderFolders();
+                this._render();
+            },
+            error: () => { this.sync.textContent = 'Chưa đồng bộ được ghi chú'; }
         });
     };
 

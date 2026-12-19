@@ -130,14 +130,18 @@
         if (!validSession(session) || session.endsAt > Date.now()) return;
         const history = user.collection('pomodoro_history').doc('focus-' + session.id);
         const wallet = user.collection('data').doc('focus_room');
+        const timer = user.collection('data').doc('focus_session');
         return db.runTransaction(async transaction => {
             if ((await transaction.get(history)).exists) return false;
+            const clock = session.shared && (await transaction.get(timer)).data();
+            if (clock && (clock.cancelled === session.id || clock.active?.id !== session.id)) return false;
             if (!session.legacy) {
                 const state = roomState((await transaction.get(wallet)).data());
                 state.balance += session.minutes;
                 transaction.set(wallet, state);
             }
             transaction.set(history, historyEntry(session));
+            if (clock) transaction.set(timer,{active:null,finished:session.id},{merge:true});
             return true;
         });
     }
@@ -246,6 +250,8 @@
             }
             this.unsubscribe?.();
             this.unsubscribe = null;
+            this.stopClock?.();
+            this.stopClock = this.clock = null;
             this.timer._stopSound();
             this.timer.state.session = null;
             this.uid = uid;
@@ -275,12 +281,40 @@
                 }, () => {
                     if (this.uid === uid) this.notice('Chưa tải được phòng. Hãy thử tải lại trang.', true);
                 });
+                this.clock = this.user.collection('data').doc('focus_session');
+                this.stopClock = this.clock.onSnapshot({includeMetadataChanges:true}, snap => {
+                    if (this.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+                    this.receiveClock(snap.data() || {});
+                }, () => {
+                    if (this.uid === uid) this.notice('Không đồng bộ được đồng hồ tập trung.',true);
+                });
                 this.restore(legacy);
             } else {
                 this.user = this.wallet = null;
                 if (this.dialog.open) this.dialog.close();
                 this.timer._render();
             }
+        }
+
+        receiveClock({active,cancelled,finished}) {
+            const local = this.timer.state.session;
+            const running = validSession(active) && active.id !== cancelled && active.id !== finished;
+            if (running && local?.id === active.id) return;
+            if (!running && (!local || (local.id !== cancelled && local.id !== finished))) return;
+            try {
+                if (running) localStorage.setItem(this.prefix + 'active',JSON.stringify(active));
+                else localStorage.removeItem(this.prefix + 'active');
+                this.restore();
+            } catch {
+                this.notice('Không thể cập nhật đồng hồ trên thiết bị này.',true);
+            }
+        }
+
+        shareClock(fields) {
+            const clock = this.clock;
+            clock.set(fields,{merge:true}).catch(() => {
+                if (this.clock === clock) this.notice('Không đồng bộ được đồng hồ tập trung.',true);
+            });
         }
 
         restore(legacy) {
@@ -315,9 +349,10 @@
             }
             const startedAt = Date.now();
             const id = root.crypto?.randomUUID?.() || startedAt + '-' + Math.random().toString(36).slice(2);
-            const session = { id, minutes, startedAt, endsAt: startedAt + minutes * 60000 };
+            const session = { id, minutes, startedAt, endsAt: startedAt + minutes * 60000, shared:true };
             try {
                 localStorage.setItem(this.prefix + 'active', JSON.stringify(session));
+                this.shareClock({active:session});
                 this.timer.state.session = session;
                 this.timer._render();
                 if (this.state.placed.phone && this.state.placed.desk) {
@@ -347,6 +382,7 @@
                 return false;
             }
             this.timer.state.session = null;
+            if (cancel && session.shared) this.shareClock({cancelled:session.id});
             this.timer._stopSound();
             this.timer._render();
             if (!cancel) {
