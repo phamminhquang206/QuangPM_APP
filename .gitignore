@@ -12,3 +12,11 @@ Thumbs.db
 # Private Project Freedom source and local progress exports
 /Project_Freedom_2027_Plan.html
 /Project_Freedom_progress_*.json
+
+# Local Cloudflare configuration and credentials
+/_worker/node_modules/
+/_worker/.wrangler/
+/_worker/.dev.vars*
+/_worker/wrangler.jsonc
+/_worker/.env*
+/_worker/firepit-log.txt

@@ -141,7 +141,7 @@
             batteryStep2Desc: 'Vào mục Pin (Battery) ➔ Chọn chế độ "Không hạn chế" (Unrestricted) thay vì "Tối ưu hóa".',
             batteryStep3Title: 'Bật trên màn hình khóa',
             batteryStep3Desc: 'Vào mục Thông báo ➔ Đảm bảo đã bật "Cho phép trên màn hình khóa" và "Bật âm thanh & rung".',
-            batteryGuideTipNote: 'Sau khi thiết lập, thông báo nhắc việc sẽ reo chuông và sáng màn hình chuẩn từng phút ngay cả khi tắt máy!',
+            batteryGuideTipNote: 'Bật nhắc Todo trong Setting để nhận khi đóng app. Mạng và chế độ tiết kiệm pin có thể làm chậm thông báo.',
             batteryGuideGotIt: '✓ Tôi đã hiểu & đã cài đặt',
 
             // MyGarden
@@ -308,7 +308,7 @@
             batteryStep2Desc: 'Go to Battery ➔ Select "Unrestricted" instead of "Optimized".',
             batteryStep3Title: 'Allow on Lock Screen',
             batteryStep3Desc: 'Go to Notifications ➔ Ensure "Allow on Lock Screen" and "Sound & Vibration" are enabled.',
-            batteryGuideTipNote: 'Once configured, task reminders will ring and wake your screen on time even when your phone is locked!',
+            batteryGuideTipNote: 'Enable Todo push in Settings. Network and battery restrictions may delay reminders.',
             batteryGuideGotIt: '✓ Got it, all set',
 
             // MyGarden
@@ -512,7 +512,7 @@
             badge: 'icon.svg',
             vibrate: [300, 100, 300, 100, 400],
             tag: tagKey,
-            renotify: true,
+            renotify: false,
             requireInteraction: true,
             data: data || {}
         };
@@ -656,15 +656,17 @@
         });
 
         // Logout
-        document.getElementById('btn-logout').addEventListener('click', function () {
+        document.getElementById('btn-logout').addEventListener('click', async function () {
             setAccountMenuOpen(false);
             if (window.confirm(t('logoutConfirm'))) {
+                await window.todoPush?.logout();
                 auth.signOut();
             }
         });
 
         // Auth state listener
         auth.onAuthStateChanged(function (user) {
+            window.todoPush?.accountChanged(user);
             loadingOverlay.classList.add('hidden');
 
             if (user) {
@@ -803,6 +805,7 @@
                 activateTab(visible[nextIndex], true);
             });
         });
+        if (window.location.hash === '#todo') document.getElementById('tab-todo').click();
     }
 
     // =========================================================
@@ -1559,7 +1562,7 @@
     };
 
     TodoList.prototype._notifyDateSet = function (task) {
-        if (!task) return;
+        if (!task?.reminder?.enabled) return;
         var endOrDt = task.endDate || (task.reminder && task.reminder.datetime) || task.startDate;
         if (!endOrDt) return;
 
@@ -1590,11 +1593,11 @@
 
         if ('Notification' in window) {
             if (Notification.permission === 'granted') {
-                showSystemNotification(notifTitle, notifBody);
+                showSystemNotification(notifTitle, notifBody, []);
             } else if (Notification.permission === 'default') {
                 Notification.requestPermission().then(function (perm) {
                     if (perm === 'granted') {
-                        showSystemNotification(notifTitle, notifBody);
+                        showSystemNotification(notifTitle, notifBody, []);
                     }
                 }).catch(function () {});
             }
@@ -1873,7 +1876,7 @@
         });
 
         if (hasChanges) {
-            this._saveTasks();
+            this._saveTasks(true);
             this._render();
         }
 
@@ -1881,6 +1884,8 @@
     };
 
     TodoList.prototype._triggerReminderStage = function (task, stage) {
+        // Do not replay stale lock-screen alerts when reopening a suspended PWA.
+        if (stage === 3 && Date.now() - this._getTaskTargetMs(task) >= 10 * 60000) return;
         var titleText = task.text || t('taskReminderDue');
         var subtasksText = '';
         if (Array.isArray(task.subtasks) && task.subtasks.length > 0) {
@@ -1916,6 +1921,7 @@
             PwaManager.showToast(toastMsg, icon);
         }
 
+        if (window.todoPush?.ready()) return;
         showSystemNotification(alertTitle + ': ' + titleText, subtasksText, undefined, {
             taskId: task.id,
             stage: stage,
@@ -2060,7 +2066,7 @@
     };
 
     TodoList.prototype._syncRemindersToWorker = function () {
-        if (!('serviceWorker' in navigator)) return;
+        if (!('serviceWorker' in navigator) || window.todoPush?.active()) return;
         var self = this;
         var activeTasks = [];
         if (this.tasks && this.tasks.length > 0) {
@@ -2155,9 +2161,11 @@
     };
 
     // Firestore persistence
-    TodoList.prototype._saveTasks = function () {
+    TodoList.prototype._saveTasks = function (automaticStage = false) {
         if (!currentUser || !this.planner.ready) return;
+        var owner = currentUser;
         userDocRef('data').doc('todos').set({ items: this.tasks, topics: this.planner.topics }, { merge: true })
+            .then(() => { if (!automaticStage && owner === currentUser) window.todoPush?.sync(); })
             .catch(() => PwaManager.showToast('Không lưu được công việc. Hãy kiểm tra kết nối.', '⚠️'));
         this._syncRemindersToWorker();
     };
@@ -4834,6 +4842,7 @@
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', function (event) {
             if (!event.data) return;
+            if (event.data.type === 'OPEN_TODO') document.getElementById('tab-todo').click();
             if (event.data.type === 'TASK_ACTION') {
                 var taskId = event.data.taskId;
                 if (window.__todoApp && taskId) {

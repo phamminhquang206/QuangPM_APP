@@ -1,0 +1,16 @@
+{
+  "name": "flowhub-reminders",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  },
+  "scripts": {
+    "setup": "node setup.js",
+    "test": "node --test worker.test.js",
+    "check": "wrangler deploy --dry-run -c wrangler.example.jsonc"
+  }
+}

@@ -5790,3 +5790,9 @@ html[data-theme="light"] .modal-container > .modal-footer {
         min-height: 48px;
     }
 }
+
+#todo-push-status { margin: 0 12px 6px; font-size: .8rem; line-height: 1.45; color: var(--text-secondary); overflow-wrap: anywhere; }
+#todo-push-test[hidden] { display: none; }
+#todo-push-test { color: var(--accent-purple); }
+#todo-push-toggle:disabled { cursor: default; opacity: .7; }
+#todo-push-toggle .theme-switch { flex-shrink: 0; }

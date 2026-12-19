@@ -1,0 +1,19 @@
+{
+  "name": "flowhub-reminders",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "flowhub-reminders",
+    "database_id": "REPLACE_DATABASE_ID"
+  }],
+  "vars": {
+    "APP_ORIGIN": "https://phamminhquang206.github.io",
+    "FIREBASE_PROJECT": "qpm-productivity",
+    "ALLOWED_UIDS": "REPLACE_FIREBASE_UID",
+    "VAPID_SUBJECT": "mailto:REPLACE_EMAIL",
+    "VAPID_PUBLIC": "REPLACE_PUBLIC_KEY"
+  }
+}

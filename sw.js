@@ -5,12 +5,14 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v103'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v104'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './style.css?v=2.42',
-  './app.js?v=2.37',
+  './style.css?v=2.43',
+  './app.js?v=2.38',
+  './todo-push.js',
+  './push-config.js',
   './todo-planner.css?v=1',
   './todo-planner.js?v=1',
   './freedom.css?v=4',
@@ -86,6 +88,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const assetUrl = new URL(event.request.url);
+  if (assetUrl.hostname.endsWith('.workers.dev')) return;
   if (event.request.mode === 'navigate') assetUrl.search = '';
   if (PRECACHED_URLS.has(assetUrl.href)) {
     // Keep the open app on the same build until the waiting worker takes over.
@@ -136,7 +139,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ==========================================
-// SOLUTION 1 & 2: BACKGROUND REMINDER SCHEDULER & NOTIFICATION TRIGGERS
+// Best-effort local fallback for devices without Web Push
 // ==========================================
 
 function clearWorkerBackgroundTimers() {
@@ -149,11 +152,6 @@ function scheduleSingleReminder(title, body, targetTime, tag, data) {
   const delay = targetTime - now;
   if (delay <= -30000) return; // Don't fire if more than 30s in past
 
-  const actions = [
-    { action: 'complete', title: '✓ Hoàn thành' },
-    { action: 'snooze', title: '⏰ Báo lại 5p' }
-  ];
-
   const notifOptions = {
     body: body,
     icon: 'icon.svg',
@@ -161,27 +159,11 @@ function scheduleSingleReminder(title, body, targetTime, tag, data) {
     tag: tag,
     data: data,
     requireInteraction: true,
-    renotify: true,
+    renotify: false,
     vibrate: [300, 100, 300, 100, 400],
-    actions: actions
+    actions: []
   };
 
-  // 1. Notification Triggers API (TimestampTrigger) - hardware OS level alarm
-  const supportsTriggers = ('showTrigger' in Notification.prototype) || (typeof TimestampTrigger !== 'undefined');
-  if (supportsTriggers && delay > 1000) {
-    try {
-      const triggerOptions = Object.assign({}, notifOptions, {
-        showTrigger: new TimestampTrigger(targetTime)
-      });
-      self.registration.showNotification(title, triggerOptions).catch((err) => {
-        console.warn('[SW] TimestampTrigger registration error:', err);
-      });
-    } catch (e) {
-      console.warn('[SW] TimestampTrigger failed:', e);
-    }
-  }
-
-  // 2. Worker Fallback Timer - keeps timer running in Service Worker thread
   if (delay > 0 && delay < 86400000) { // within 24 hours
     const timerId = setTimeout(() => {
       self.registration.showNotification(title, notifOptions).catch((err) => {
@@ -221,7 +203,7 @@ function syncRemindersInWorker(tasks) {
         '⏰ Sắp đến giờ (còn 5p): ' + taskTitle,
         bodyText,
         cp1,
-        'flowhub-task-' + task.id + '-s1',
+        'flowhub-task-' + task.id + '-1',
         { taskId: task.id, stage: 1, taskText: taskTitle }
       );
     }
@@ -232,7 +214,7 @@ function syncRemindersInWorker(tasks) {
         '🔔 Đến giờ làm task: ' + taskTitle,
         bodyText,
         cp2,
-        'flowhub-task-' + task.id + '-s2',
+        'flowhub-task-' + task.id + '-2',
         { taskId: task.id, stage: 2, taskText: taskTitle }
       );
     }
@@ -243,7 +225,7 @@ function syncRemindersInWorker(tasks) {
         '⚠️ Quá hạn 5 phút: ' + taskTitle,
         bodyText,
         cp3,
-        'flowhub-task-' + task.id + '-s3',
+        'flowhub-task-' + task.id + '-3',
         { taskId: task.id, stage: 3, taskText: taskTitle }
       );
     }
@@ -261,85 +243,38 @@ self.addEventListener('message', (event) => {
 });
 
 // ==========================================
-// SOLUTION 2: NOTIFICATION CLICK & LOCK SCREEN ACTIONS
-// ==========================================
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    const notice = event.data.json();
+    await self.registration.showNotification(notice.title || 'FlowHub', {
+      body: notice.body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+      tag: 'flowhub-push-' + (notice.at || Date.now()), data: { todo: true }
+    });
+  })());
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const action = event.action;
-  const data = event.notification.data || {};
-  const taskId = data.taskId;
-
-  if (action === 'complete') {
-    event.waitUntil(
-      clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-        let notified = false;
-        for (const client of clientList) {
-          client.postMessage({
-            type: 'TASK_ACTION',
-            action: 'complete',
-            taskId: taskId
-          });
-          notified = true;
-        }
-        if (!notified) {
-          // Confirm via feedback notification if app wasn't in foreground
-          self.registration.showNotification('🎉 Đã hoàn thành công việc', {
-            body: data.taskText || 'Công việc đã được đánh dấu hoàn tất',
-            icon: 'icon.svg',
-            badge: 'icon.svg',
-            tag: 'flowhub-action-feedback-' + Date.now()
-          });
-        }
-      })
-    );
+  if (event.action === 'complete' || event.action === 'snooze') {
+    event.waitUntil((async () => {
+      const windows = await clients.matchAll({ type: 'window' });
+      const client = windows.find(c => c.url.startsWith(self.registration.scope));
+      if (client) client.postMessage({ type: 'TASK_ACTION', action: event.action, taskId: event.notification.data?.taskId, minutes: 5 });
+      else await clients.openWindow(self.registration.scope);
+    })());
     return;
   }
-
-  if (action === 'snooze') {
-    event.waitUntil(
-      clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-        let notified = false;
-        for (const client of clientList) {
-          client.postMessage({
-            type: 'TASK_ACTION',
-            action: 'snooze',
-            taskId: taskId,
-            minutes: 5
-          });
-          notified = true;
-        }
-
-        // Reschedule notification 5 minutes from now directly in SW
-        const snoozeTarget = Date.now() + 5 * 60 * 1000;
-        scheduleSingleReminder(
-          '⏰ Báo lại 5p: ' + (data.taskText || 'Công việc'),
-          'Nhắc lại công việc sau 5 phút',
-          snoozeTarget,
-          'flowhub-task-' + taskId + '-snooze-' + Date.now(),
-          { taskId: taskId, stage: 2, taskText: data.taskText }
-        );
-
-        self.registration.showNotification('⏰ Đã hoãn 5 phút', {
-          body: 'FlowHub sẽ nhắc lại lúc ' + new Date(snoozeTarget).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          icon: 'icon.svg',
-          badge: 'icon.svg',
-          tag: 'flowhub-snooze-ack-' + Date.now()
-        });
-      })
-    );
-    return;
-  }
-
-  // Default: tap anywhere on notification body to open/focus app
+  // Push opens Todo without claiming an edit was saved.
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url && 'focus' in client) {
+        if (client.url.startsWith(self.registration.scope) && 'focus' in client) {
+          if (event.notification.data?.todo) client.postMessage({type: 'OPEN_TODO'});
           return client.focus();
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow('./');
+        return clients.openWindow(event.notification.data?.todo ? './#todo' : './');
       }
     })
   );

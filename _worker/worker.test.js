@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { createECDH, randomBytes } from 'node:crypto';
+import worker, { tick, due, reminders } from './worker.js';
+
+function database() {
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('schema.sql',import.meta.url),'utf8'));
+    return {
+        prepare(sql) {
+            const q = db.prepare(sql);
+            return { bind(...args) { return {
+                first:()=>q.get(...args), all:()=>({results:q.all(...args)}), run:()=>({meta:q.run(...args)})
+            }; }};
+        },
+        batch:statements=>statements.map(s=>s.run())
+    };
+}
+const m = 60000, day = 1440*m;
+const time = Date.parse('2026-12-20T02:00:00Z');
+const todo = {text:'Báo cáo',time,frequency:'once'};
+test('three stages, no stale notifications, daily, weekly and monthly recurrence',()=>{
+    for (const delta of [-5,0,5]) {
+        const now = time + delta*m;
+        assert.equal(due([todo],now-m,now+59000).at,now);
+        assert.equal(due([todo],now,now+59000),null);
+    }
+    assert.equal(due([todo],0,time+10*m),null);
+    for (const [frequency,days] of [['daily',20],['weekly',28],['monthly',31]]) {
+        const when = time+days*day;
+        assert.equal(due([{...todo,frequency}],0,when).at,when);
+        assert.equal(due([{...todo,frequency,until:time}],0,when),null);
+    }
+});
+function documentAt(when, completed=false) {
+    return {updateTime:when,fields:{items:{arrayValue:{values:[{mapValue:{fields:{
+        completed:{booleanValue:completed},text:{stringValue:todo.text},reminder:{mapValue:{fields:{
+            enabled:{booleanValue:true},datetime:{stringValue:'2026-12-20T09:00'}
+        }}}
+    }}}]}}}};
+}
+test('Firebase REST data and Vietnam timezone',()=>{
+    assert.equal(reminders(documentAt(''))[0].time,time);
+    assert.deepEqual(reminders(documentAt('',true)),[]);
+});
+test('D1 lease, device isolation, retries, expiry and deduplication', async()=>{
+    const DB = database();
+    DB.prepare('INSERT INTO schedules VALUES(?,?,?)').bind('me','1',JSON.stringify([todo])).run();
+    for(const endpoint of ['a','b','c']) DB.prepare('INSERT INTO devices VALUES(?,?,?,?,0)').bind(endpoint,'me',JSON.stringify({endpoint}),time-m).run();
+    const sent = [];
+    const send = async (_,sub) => {sent.push(sub.endpoint);return {a:201,b:503,c:410}[sub.endpoint]};
+    await Promise.all([tick({DB,ALLOWED_UIDS:'me'},time,send),tick({DB,ALLOWED_UIDS:'me'},time,send)]);
+    assert.deepEqual(sent.sort(),['a','b','c']);
+    await tick({DB,ALLOWED_UIDS:'me'},time+m,send);
+    assert.deepEqual(sent,['a','b','c','b']);
+    assert.equal(DB.prepare('SELECT count(*) n FROM devices').bind().first().n,2);
+});
+test('register, encrypted test push, update, reject stale sync, disable and enforce access',async t=>{
+    const pair = createECDH('prime256v1');
+    pair.generateKeys();
+    const env = {DB:database(),APP_ORIGIN:'https://app.example',ALLOWED_UIDS:'me',VAPID_SUBJECT:'mailto:user@example.org',
+        VAPID_PUBLIC:pair.getPublicKey().toString('base64url'),VAPID_PRIVATE:pair.getPrivateKey().toString('base64url')};
+    const sub = {endpoint:'https://fcm.googleapis.com/fcm/send/sample',keys:{p256dh:createECDH('prime256v1').generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
+    let doc=documentAt('2026-12-19T00:00:00Z'), sent;
+    t.mock.method(globalThis,'fetch',async(url,opts)=>{
+        if(url.startsWith('https://identitytoolkit.')) return Response.json({users:[{localId:'me'}]});
+        if(url.startsWith('https://firestore.')) return Response.json(doc);
+        assert.equal(url,sub.endpoint);
+        sent=opts;
+        return new Response(null,{status:201});
+    });
+    const call = async (path, body=sub, origin=env.APP_ORIGIN)=> (await worker.fetch(new Request('https://worker.example/'+path,{
+        method:'POST',headers:{Origin:origin,authorization:'Bearer mock'},body:JSON.stringify(body)
+    }),env)).status;
+    assert.equal(await call('enable',sub,'https://other.example'),403);
+    assert.equal(await call('enable',{...sub,endpoint:'https://invalid.example'}),400);
+    env.ALLOWED_UIDS='other';
+    assert.equal(await call('enable'),403);
+    env.ALLOWED_UIDS='me';
+    assert.equal(await call('enable'),200);
+    assert.equal(await call('enable'),200);
+    assert.equal(await call('test'),200);
+    assert.equal(sent.headers['content-encoding'],'aes128gcm');
+    assert.equal(sent.body.byteLength,4096);
+    doc=documentAt('2026-12-19T01:00:00Z',true);
+    assert.equal(await call('sync'),200);
+    doc=documentAt('2026-12-19T00:00:00Z');
+    assert.equal(await call('sync'),200);
+    assert.equal(env.DB.prepare('SELECT tasks FROM schedules').bind().first().tasks,'[]');
+    assert.equal(await call('disable'),200);
+    assert.equal(await call('test'),404);
+    assert.equal(env.DB.prepare('SELECT count(*) n FROM schedules').bind().first().n,0);
+});
