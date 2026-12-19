@@ -186,6 +186,7 @@ const schedule=[['07:00–07:15','Wake up']];
                 async () => ({ db, close: async () => { closures++; } }), () => assistant?.refreshFreedom());
             var assistant = new FlowHubAssistant({
                 getTasks: () => [],
+                createFreedomCheckIn: (uid, report) => freedom.assistantCheckIn(uid, report),
                 getFreedomToday: uid => freedom.assistantToday(uid),
                 setFreedomQuest: (uid, day, id, done) => freedom.setAssistantQuest(uid, day, id, done),
                 openFreedomToday: uid => freedom.openToday(uid)
@@ -288,7 +289,8 @@ const schedule=[['07:00–07:15','Wake up']];
         assert.equal(await evaluate(`(async () => {
             assistant.open();
             var toggle = document.querySelector('#assistant-freedom-tasks input');
-            if (!toggle?.checked || !document.getElementById('assistant-freedom-checkin').textContent.includes('Ngủ 0 giờ')) return false;
+            var checkin = document.getElementById('assistant-freedom-checkin');
+            if (!toggle?.checked || checkin.querySelector('input[type=number]').value !== '0') return false;
             var freedomToday = freedom.assistantToday('allowed');
             var weekday = new Date(freedomToday.day + 'T12:00:00Z').getUTCDay();
             var expectedDay = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][weekday];
@@ -298,7 +300,21 @@ const schedule=[['07:00–07:15','Wake up']];
             toggle.click();
             await new Promise(resolve => setTimeout(resolve, 50));
             if (freedom.assistantToday('allowed').tasks[0].done) return false;
+            checkin.querySelector('[aria-label="Rất tốt"]').click();
+            checkin.querySelector('[aria-label="Tăng 15 phút"]').click();
+            const note = checkin.querySelector('textarea');
+            note.focus();
+            note.value = 'Ghi chú riêng';
+            note.dispatchEvent(new Event('input'));
+            await new Promise(resolve => setTimeout(resolve, 550));
+            if (note !== document.activeElement || !assistant.ui.attachment.hidden) return false;
+            note.blur();
+            const saved = freedom.assistantToday('allowed');
+            if (saved.mood !== 5 || saved.sleep !== 0.25 || saved.note !== 'Ghi chú riêng') return false;
+            assistant.renderChat();
             assistant.show('chat');
+            assistant.ui.messages.querySelector('.assistant-welcome button').click();
+            if (!assistant.ui.attach.open || assistant.ui.source.value !== 'task' || !assistant.ui.prompt.value || assistant.request) return false;
             var source = document.getElementById('assistant-source');
             source.value = 'freedom';
             source.dispatchEvent(new Event('change'));
@@ -306,13 +322,26 @@ const schedule=[['07:00–07:15','Wake up']];
             var item = document.getElementById('assistant-item');
             item.value = 'checkin';
             item.dispatchEvent(new Event('change'));
-            return document.getElementById('assistant-excerpt').value.includes('Ngủ 0 giờ') &&
+            return document.getElementById('assistant-excerpt').value.includes('Ghi chú riêng') &&
                 !document.getElementById('assistant-freedom-source').hidden;
         })()`), true, 'Assistant reads and writes the same Daily Quest and previews only the selected check-in');
+        for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900]]) {
+            await send('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
+            for (const view of ['today','chat']) {
+                assert.equal(await evaluate(`(async () => {
+                    assistant.show('${view}');
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const panel = assistant.ui.overlay.querySelector('.assistant-panel');
+                    const current = assistant.ui['${view}'];
+                    return panel.scrollWidth <= panel.clientWidth + 1 && current.scrollWidth <= current.clientWidth + 1 &&
+                        panel.getBoundingClientRect().right <= innerWidth+1;
+                })()`),true,`Assistant ${view} fits at ${width}px`);
+            }
+        }
         assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() =>
             document.getElementById('tab-freedom').hidden && document.getElementById('freedom-section').childElementCount === 0 &&
             document.getElementById('assistant-freedom').hidden && document.getElementById('assistant-freedom-source').hidden &&
-            document.getElementById('assistant-excerpt').value === '' &&
+            document.getElementById('assistant-excerpt').value === '' && document.getElementById('assistant-checkin-panel').hidden &&
             document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === 3)`), true,
         'Switching accounts hides Freedom and clears its attachment');
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');

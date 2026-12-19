@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>QuangPM - All in One App</title>
-    <link rel="stylesheet" href="freedom.css?v=5">
+    <link rel="stylesheet" href="freedom.css?v=6">
     <meta name="description" content="Pomodoro Timer, To-do List & Quick Notes - All in One Productivity App by QuangPM">
     <script>
         // Apply the saved theme before styles render to avoid a bright/dark flash.
@@ -19,10 +19,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.43">
+    <link rel="stylesheet" href="style.css?v=2.44">
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
-    <link rel="stylesheet" href="assistant.css?v=4">
+    <link rel="stylesheet" href="assistant.css?v=5">
     <link rel="stylesheet" href="todo-planner.css?v=1">
 
     <!-- PWA Meta Tags -->
@@ -658,75 +658,59 @@
     <div class="modal-overlay assistant-overlay" id="assistant-overlay" aria-labelledby="assistant-title">
         <div class="assistant-panel">
             <header class="assistant-header">
-                <h2 id="assistant-title">Trợ lý</h2>
+                <span class="assistant-mark"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M10 3l2.6 6.4L19 12l-6.4 2.6L10 21l-2.6-6.4L1 12l6.4-2.6ZM19 2v6m-3-3h6m-3 12v4m-2-2h4"/></svg></span>
+                <div><h2 id="assistant-title">Trợ lý FlowHub</h2><p id="assistant-date"></p></div>
+                <button type="button" id="assistant-quick-note" title="Tạo ghi chú nhanh" aria-label="Ghi nhanh"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M14 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M10 14l1-4 8-8 3 3-8 8Z"/></svg><span>Ghi nhanh</span></button>
                 <button class="modal-close assistant-close" id="assistant-close" type="button" aria-label="Đóng trợ lý">×</button>
             </header>
             <div class="assistant-nav" role="group" aria-label="Chế độ trợ lý">
-                <button type="button" data-assistant-view="today" aria-pressed="true">Hôm nay</button>
-                <button type="button" data-assistant-view="chat" aria-pressed="false">Trò chuyện</button>
+                <button type="button" data-assistant-view="today" aria-pressed="true" aria-controls="assistant-today"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>Hôm nay</button>
+                <button type="button" data-assistant-view="chat" aria-pressed="false" aria-controls="assistant-chat"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 21l1.3-6A9 8 0 1 1 21 11ZM8 11h.1M12 11h.1M16 11h.1"/></svg>Trò chuyện</button>
             </div>
             <div class="assistant-content" id="assistant-today">
                 <section class="assistant-card" aria-labelledby="assistant-tasks-title">
                     <div class="assistant-row">
-                        <h3 id="assistant-tasks-title">Việc cần làm</h3>
-                        <button type="button" id="assistant-quick-note">Ghi nhanh</button>
+                        <h3 id="assistant-tasks-title"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M4 5h16v15H4zM8 12l3 3 5-6"/></svg>Việc cần làm</h3>
+                        <span id="assistant-task-count"></span>
                     </div>
                     <div id="assistant-tasks"></div>
                 </section>
+                <div id="assistant-checkin-panel" class="freedom" hidden>
+                    <div id="assistant-freedom-checkin"></div>
+                    <p class="assistant-status" id="assistant-daily-status" role="status"></p>
+                </div>
                 <section class="assistant-card" id="assistant-freedom" aria-labelledby="assistant-freedom-title" hidden>
                     <div class="assistant-row">
-                        <h3 id="assistant-freedom-title">Project Freedom</h3>
-                        <button type="button" id="assistant-open-freedom">Mở Freedom</button>
+                        <h3 id="assistant-freedom-title"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M5 21V4m0 1c5-5 9 5 14 0v10c-5 5-9-5-14 0"/></svg>Project Freedom</h3>
+                        <button type="button" id="assistant-open-freedom" aria-label="Mở Freedom">Mở <svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M6 18 18 6M7 6h11v11"/></svg></button>
                     </div>
                     <p id="assistant-freedom-progress" role="status"></p>
+                    <progress id="assistant-xp" aria-label="Tiến độ Freedom" hidden></progress>
                     <ul id="assistant-freedom-tasks" class="assistant-freedom-list"></ul>
-                    <p id="assistant-freedom-checkin"></p>
                     <p class="assistant-status" id="assistant-freedom-status" role="status"></p>
                 </section>
-                <section class="assistant-card" aria-labelledby="assistant-checkin-title">
-                    <h3 id="assistant-checkin-title">Check-in</h3>
-                    <form class="assistant-form" id="assistant-checkin-form">
-                        <label for="assistant-energy">Năng lượng của bạn lúc này</label>
-                        <select id="assistant-energy" required>
-                            <option value="">Chọn mức năng lượng</option>
-                            <option value="low">Thấp</option>
-                            <option value="medium">Vừa</option>
-                            <option value="high">Cao</option>
-                        </select>
-                        <label for="assistant-feeling">Bạn đang nghĩ gì? <span>(không bắt buộc)</span></label>
-                        <textarea id="assistant-feeling" rows="2" maxlength="1000"></textarea>
-                        <div class="assistant-actions">
-                            <button class="assistant-primary" id="assistant-save-checkin" type="submit">Lưu check-in</button>
-                            <button id="assistant-checkin-chat" type="button">Gửi vào chat</button>
-                        </div>
-                    </form>
-                    <div class="assistant-next" id="assistant-next" hidden>
-                        <p id="assistant-next-text"></p>
-                        <button id="assistant-next-note" type="button">Ghi bước này vào Notes</button>
-                    </div>
-                    <p class="assistant-status" id="assistant-checkin-status" role="status"></p>
-                    <details>
-                        <summary>Lịch sử check-in</summary>
-                        <div class="assistant-history" id="assistant-checkins"></div>
-                    </details>
-                </section>
+                <details id="assistant-archive" hidden>
+                    <summary>Lịch sử check-in cũ</summary>
+                    <div class="assistant-history" id="assistant-checkins"></div>
+                </details>
+                <p class="assistant-status" id="assistant-checkin-status" role="status"></p>
             </div>
             <div class="assistant-chat" id="assistant-chat" hidden>
                 <div class="assistant-row assistant-chat-tools">
-                    <button id="assistant-settings" type="button">Cấu hình Gemini</button>
-                    <button id="assistant-clear-chat" type="button" disabled>Xóa hội thoại</button>
+                    <button id="assistant-settings" type="button" aria-label="Cấu hình Gemini"><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M4 7h5m4 0h7M4 17h9m4 0h3M9 4h4v6H9zM13 14h4v6h-4z"/></svg>Cấu hình Gemini</button>
+                    <button id="assistant-clear-chat" aria-label="Xóa hội thoại" title="Xóa hội thoại" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
                 </div>
                 <div class="assistant-messages" id="assistant-messages" role="log" aria-label="Hội thoại" tabindex="0"></div>
                 <form class="assistant-form assistant-compose" id="assistant-chat-form">
                     <details id="assistant-attach">
-                        <summary>Đính kèm từ FlowHub</summary>
+                        <summary><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M20 11 11 20a6 6 0 0 1-8-8L13 2a4 4 0 0 1 6 6L9 18a2 2 0 0 1-3-3l9-9"/></svg>Đính kèm từ FlowHub</summary>
                         <div class="assistant-picker">
                             <label for="assistant-source">Nguồn</label>
                             <select id="assistant-source">
                                 <option value="">Chọn nguồn</option>
                                 <option value="task">To-do</option>
                                 <option value="note">Notes</option>
-                                <option value="checkin">Check-in</option>
+                                <option id="assistant-legacy-source" value="checkin" disabled hidden>Check-in cũ</option>
                                 <option id="assistant-freedom-source" value="freedom" hidden disabled>Project Freedom</option>
                             </select>
                             <label for="assistant-item" id="assistant-item-label" hidden>Mục đính kèm</label>
@@ -741,10 +725,9 @@
                         </div>
                         <textarea id="assistant-excerpt" rows="3" maxlength="1800"></textarea>
                     </div>
-                    <label for="assistant-prompt">Tin nhắn</label>
                     <div class="assistant-compose-row">
-                        <textarea id="assistant-prompt" rows="2" maxlength="2000" placeholder="Bạn muốn trợ lý giúp gì?"></textarea>
-                        <button class="assistant-primary" id="assistant-send" type="submit" disabled>Gửi</button>
+                        <textarea id="assistant-prompt" aria-label="Tin nhắn" rows="1" maxlength="2000" placeholder="Bạn muốn trợ lý giúp gì?"></textarea>
+                        <button class="assistant-primary" id="assistant-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="as-icon"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
                     </div>
                     <p class="assistant-status" id="assistant-chat-status" role="status"></p>
                 </form>
@@ -1182,14 +1165,14 @@
     <script src="stock/stock-agent.js?v=1.1"></script>
     <script src="gemini-settings.js"></script>
     <script src="stock/stock-feature.js?v=1.3"></script>
-    <script src="assistant.js?v=4"></script>
+    <script src="assistant.js?v=5"></script>
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=7"></script>
-    <script src="freedom.js?v=6"></script>
+    <script src="freedom.js?v=7"></script>
     <script src="todo-planner.js?v=1"></script>
     <script src="push-config.js"></script>
     <script src="todo-push.js"></script>
-    <script src="app.js?v=2.39"></script>
+    <script src="app.js?v=2.40"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

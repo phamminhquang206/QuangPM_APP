@@ -231,11 +231,6 @@ article.freedom-card {
 .freedom-pairs dt { font-weight: 650; overflow-wrap: anywhere; }
 .freedom-pairs dd { margin: 0; }
 
-/* Keep the app shell intact while giving Freedom its own palette. */
-body:has(#app-container:not([style*="display: none"]) #freedom-section.active) { background: #f6f7f0; }
-html:not([data-theme="light"]) body:has(#app-container:not([style*="display: none"]) #freedom-section.active) { background: #0e1528; }
-body:has(#app-container:not([style*="display: none"]) #freedom-section.active) .bg-orbs { display: none; }
-
 .freedom-icon {
     width: 20px;
     height: 20px;

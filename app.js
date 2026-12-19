@@ -4916,6 +4916,7 @@
         }
         window.__assistantApp = new window.FlowHubAssistant({
             db: db,
+            createFreedomCheckIn: (uid, report) => freedomApp?.assistantCheckIn(uid, report),
             getFreedomToday: function (uid) { return freedomApp?.assistantToday(uid); },
             setFreedomQuest: function (uid, day, index, done) { return freedomApp?.setAssistantQuest(uid, day, index, done); },
             openFreedomToday: function (uid) { return freedomApp?.openToday(uid); },

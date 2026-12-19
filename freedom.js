@@ -386,6 +386,18 @@
             return this.save('days', day, { done: { [index]: done } });
         }
 
+        assistantCheckIn(uid, report) {
+            const data = this.assistantToday(uid);
+            if (!data?.ready) return null;
+            const workspace = this.workspace;
+            return dailyCheckIn(data, async fields => {
+                if (this.workspace !== workspace || this.uid !== uid) return;
+                report('Đang lưu…');
+                const saved = await this.save('days', data.day, fields);
+                if (this.workspace === workspace) report(saved ? 'Đã lưu' : 'Chưa lưu được. Hãy kiểm tra kết nối.');
+            });
+        }
+
         openToday(uid) {
             if (!this.assistantToday(uid)) return false;
             this.day = today();

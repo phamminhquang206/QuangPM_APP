@@ -5,18 +5,18 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v107'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v108'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './style.css?v=2.43',
-  './app.js?v=2.39',
+  './style.css?v=2.44',
+  './app.js?v=2.40',
   './todo-push.js',
   './push-config.js',
   './todo-planner.css?v=1',
   './todo-planner.js?v=1',
-  './freedom.css?v=5',
-  './freedom.js?v=6',
+  './freedom.css?v=6',
+  './freedom.js?v=7',
   './freedom-dawn.svg',
   './freedom-summit.svg',
   './focus-room.css?v=10',
@@ -35,8 +35,8 @@ const ASSETS_TO_CACHE = [
   './focus-room-assets/painted-seated.webp',
   './focus-room-assets/painted-beds.webp',
   './focus-room-assets/painted-motion.webp',
-  './assistant.js?v=4',
-  './assistant.css?v=4',
+  './assistant.js?v=5',
+  './assistant.css?v=5',
   './gemini-settings.js',
   './markdown.js?v=2.1',
   './marked.min.js',

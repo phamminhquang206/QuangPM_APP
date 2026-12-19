@@ -1,6 +1,7 @@
 /* ===== DESIGN SYSTEM ===== */
 :root {
     --bg-primary: #0a0a1a;
+    --workspace-bg: #0e1528;
     --bg-secondary: #12122a;
     --glass-bg: rgba(255, 255, 255, 0.03);
     --glass-border: rgba(255, 255, 255, 0.08);
@@ -46,6 +47,7 @@
 
 html[data-theme="light"] {
     --bg-primary: #e9eef5;
+    --workspace-bg: #f6f7f0;
     --bg-secondary: #f8fafc;
     --glass-bg: rgba(248, 250, 252, 0.9);
     --glass-border: rgba(15, 23, 42, 0.12);
@@ -5796,3 +5798,7 @@ html[data-theme="light"] .modal-container > .modal-footer {
 #todo-push-test { color: var(--accent-purple); }
 #todo-push-toggle:disabled { cursor: default; opacity: .7; }
 #todo-push-toggle .theme-switch { flex-shrink: 0; }
+
+/* All signed-in tabs share the same canvas. Keep the animated login background. */
+body:has(#login-page.hidden), body:not(:has(#login-page)) { background: var(--workspace-bg); }
+body:has(#login-page.hidden) .bg-orbs, body:not(:has(#login-page)) .bg-orbs { display: none; }
