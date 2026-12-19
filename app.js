@@ -1884,8 +1884,24 @@
     };
 
     TodoList.prototype._triggerReminderStage = function (task, stage) {
+        // A restored subscription can receive a push before Firebase finishes syncing.
+        // Wait for that check before choosing between Web Push and the local fallback.
+        const restoring = window.todoPush?.restoring();
+        if (restoring) {
+            const target = this._getTaskTargetMs(task);
+            restoring.then(() => {
+                if (!this.tasks.includes(task) || task.completed || task.reminder?.dismissed) return;
+                this._presentReminder(task, stage, target);
+            });
+            return;
+        }
+        this._presentReminder(task, stage, this._getTaskTargetMs(task));
+    };
+
+    TodoList.prototype._presentReminder = function (task, stage, target) {
+        if (window.todoPush?.ready()) return;
         // Do not replay stale lock-screen alerts when reopening a suspended PWA.
-        if (stage === 3 && Date.now() - this._getTaskTargetMs(task) >= 10 * 60000) return;
+        if (stage === 3 && Date.now() - target >= 10 * 60000) return;
         var titleText = task.text || t('taskReminderDue');
         var subtasksText = '';
         if (Array.isArray(task.subtasks) && task.subtasks.length > 0) {
@@ -1921,7 +1937,6 @@
             PwaManager.showToast(toastMsg, icon);
         }
 
-        if (window.todoPush?.ready()) return;
         showSystemNotification(alertTitle + ': ' + titleText, subtasksText, undefined, {
             taskId: task.id,
             stage: stage,
@@ -2066,7 +2081,7 @@
     };
 
     TodoList.prototype._syncRemindersToWorker = function () {
-        if (!('serviceWorker' in navigator) || window.todoPush?.active()) return;
+        if (!('serviceWorker' in navigator) || window.todoPush?.active() || window.todoPush?.restoring()) return;
         var self = this;
         var activeTasks = [];
         if (this.tasks && this.tasks.length > 0) {
@@ -2099,8 +2114,8 @@
             if (navigator.serviceWorker.controller) {
                 navigator.serviceWorker.controller.postMessage(payload);
             }
-            navigator.serviceWorker.ready.then(function (reg) {
-                if (reg.active) {
+            else navigator.serviceWorker.ready.then(function (reg) {
+                if (reg.active && !window.todoPush?.active() && !window.todoPush?.restoring()) {
                     reg.active.postMessage(payload);
                 }
             }).catch(function () {});

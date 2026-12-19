@@ -6,11 +6,13 @@
     "@block65/webcrypto-web-push": "2.0.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261207.1",
     "wrangler": "4.172.1"
   },
   "scripts": {
     "setup": "node setup.js",
-    "test": "node --test worker.test.js",
+    "test": "node --test worker.test.js runtime.test.js",
     "check": "wrangler deploy --dry-run -c wrangler.example.jsonc"
   }
 }

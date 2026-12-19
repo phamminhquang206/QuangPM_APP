@@ -96,7 +96,19 @@
         await api(user, '/test', {endpoint:subscription.endpoint});
         return 'Đã gửi thử. Kiểm tra thông báo trên thiết bị.';
     });
-    async function accountChanged(account) {
+    let restoring = null;
+    function accountChanged(account) {
+        const pending = restoreAccount(account);
+        restoring = null;
+        if (account && supported && url && localStorage.getItem(key) === account.uid) {
+            const check = pending.catch(() => {}).finally(() => {
+                if (restoring === check) restoring = null;
+            });
+            restoring = check;
+        }
+        return pending;
+    }
+    async function restoreAccount(account) {
         user = account;
         synced = false;
         subscription = null;
@@ -121,7 +133,7 @@
                 if (user !== account) return;
                 if (sub && localStorage.getItem(key) === account.uid && Notification.permission === 'granted') {
                     subscription = sub;
-                    navigator.serviceWorker.controller?.postMessage({type:'SYNC_REMINDERS',tasks:[]});
+                    reg.active?.postMessage({type:'SYNC_REMINDERS',tasks:[]});
                     await api(account, '/enable', sub);
                     if (user !== account) return;
                     synced = true;
@@ -136,7 +148,7 @@
     }
     window.addEventListener('online', sync);
     window.addEventListener('storage', e => { if (e.key === key) accountChanged(user); });
-    window.todoPush = { active, ready: () => active() && synced && navigator.onLine, sync, accountChanged, async logout() {
+    window.todoPush = { active, restoring: () => restoring, ready: () => active() && synced && navigator.onLine, sync, accountChanged, async logout() {
         clearTimeout(retry);
         try { await disable(); }
         catch {

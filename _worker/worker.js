@@ -76,7 +76,8 @@ async function deliver(env, sub, data) {
     const payload = await buildPushPayload({ data, options: { ttl: 240, urgency: 'high' } }, sub, {
         subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC, privateKey: env.VAPID_PRIVATE
     });
-    const response = await fetch(sub.endpoint, { ...payload, redirect: 'error', signal: AbortSignal.timeout(10000) });
+    // Do not forward signed requests to redirects. Workers returns 3xx for manual mode.
+    const response = await fetch(sub.endpoint, { ...payload, redirect: 'manual', signal: AbortSignal.timeout(10000) });
     return response.status;
 }
 

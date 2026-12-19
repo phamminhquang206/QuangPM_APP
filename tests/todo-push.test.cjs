@@ -17,7 +17,7 @@ function fixture(url = 'https://example.workers.dev') {
     const context = {
         window, document:{querySelector:id => controls[id] = {setAttribute(k,v){this[k]=v;}}},
         localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-        navigator:{serviceWorker:{ready:Promise.resolve(reg),getRegistration:async()=>reg}},
+        navigator:{onLine:true,serviceWorker:{ready:Promise.resolve(reg),getRegistration:async()=>reg}},
         Notification:window.Notification, atob, AbortSignal, clearTimeout, setTimeout,
         fetch:async (input,opts)=>{
             const route=new URL(input).pathname;
@@ -67,4 +67,33 @@ test('push shows one notification and opens Todo with no live window',async()=>{
     assert.equal(shown[0][1].body,'Test');
     await emit('notificationclick',{notification:{close(){},data:shown[0][1].data}});
     assert.deepEqual(opened,['./#todo']);
+});
+
+test('foreground reminders use only Web Push, including during session restore',async()=>{
+    const {app,controls}=fixture();
+    await app.accountChanged(user);
+    await controls['#todo-push-toggle'].onclick();
+    const signals=[];
+    const task={id:'task',text:'Check',reminder:{enabled:true}};
+    function TodoList(){}
+    const source=read('app.js');
+    vm.runInNewContext(source.slice(source.indexOf('    TodoList.prototype._triggerReminderStage ='),
+        source.indexOf('    TodoList.prototype._showReminderAlertModal =')),{
+        TodoList, window:{todoPush:app},t:k=>k, playChime:()=>signals.push('chime'),
+        PwaManager:{showToast:()=>signals.push('toast')},showSystemNotification:()=>signals.push('system')
+    });
+    const todo=Object.assign(new TodoList(),{tasks:[task],_getTaskTargetMs:()=>Date.now(),
+        _showReminderAlertModal:()=>signals.push('modal')});
+    for(const stage of [1,2,3]) todo._triggerReminderStage(task,stage);
+    assert.deepEqual(signals,[]);
+    const pending=app.accountChanged(user);
+    const restoring=app.restoring();
+    assert.ok(restoring);
+    todo._triggerReminderStage(task,2);
+    await pending;
+    await restoring;
+    assert.deepEqual(signals,[]);
+    await controls['#todo-push-toggle'].onclick();
+    todo._triggerReminderStage(task,2);
+    assert.deepEqual(signals,['chime','modal','toast','system']);
 });
