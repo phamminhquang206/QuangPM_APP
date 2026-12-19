@@ -946,6 +946,7 @@
             var topModal = getTopModal();
             if (!topModal) return;
 
+            if (topModal.querySelector('dialog[open]')) return;
             if (event.key === 'Tab') {
                 var focusable = getFocusableElements(topModal);
                 if (!focusable.length) {
@@ -2246,7 +2247,7 @@
             for (var j = el.attributes.length - 1; j >= 0; j--) {
                 var attr = el.attributes[j];
                 var unsafeUrl = /^(?:javascript:|data:text\/html)/i.test(attr.value.trim());
-                if (attr.name.startsWith('on') || attr.name === 'formaction' || attr.name === 'contenteditable' ||
+                if (attr.name.startsWith('data-nt-') || attr.name.startsWith('on') || attr.name === 'formaction' || attr.name === 'contenteditable' ||
                     ((attr.name === 'href' || attr.name === 'src' || attr.name === 'xlink:href') && unsafeUrl)) {
                     el.removeAttribute(attr.name);
                 }
@@ -2368,6 +2369,11 @@
         }
 
         if (tag === 'table') {
+            // Pipe tables cannot express spans, custom widths or cell formatting.
+            if (node.querySelector('colgroup, [colspan], [rowspan], [data-fill], [data-align], br') ||
+                !node.tHead || node.hasAttribute('data-first-column') || node.hasAttribute('data-sticky')) {
+                return '\n\n' + node.outerHTML.replace(/\n/g, ' ') + '\n\n';
+            }
             var trs = Array.from(node.querySelectorAll('tr'));
             if (trs.length === 0) return '';
             var mdRows = [];
@@ -2487,6 +2493,11 @@
     }
     if (tag === 'code') {
         return '`' + node.textContent + '`';
+    }
+    if (tag === 'img') {
+        var alt = (node.getAttribute('alt') || '').replace(/[\[\]]/g, '');
+        var src = (node.getAttribute('src') || '').replace(/ /g, '%20').replace(/\)/g, '%29');
+        return '![' + alt + '](' + src + ')';
     }
     if (tag === 'a') {
         var href = node.getAttribute('href') || '';
@@ -2923,6 +2934,13 @@
 
         this._cacheElements();
         this._initWorkspace();
+        this.tools = window.NoteTools && window.NoteTools.mount(this, {
+            clean: sanitizeNoteHtml, markdown: notionHtmlToMarkdown,
+            versions: function (id) {
+                if (!currentUser) return null;
+                return userDocRef('noteHistory').doc(id).collection('versions');
+            }
+        });
         this._bindEvents();
         this._loadNotes();
     }
@@ -3050,7 +3068,7 @@
         });
         document.addEventListener('click', function (e) {
             if (!self.folderMenu.contains(e.target)) self.folderMenu.open = false;
-            if (!colors.contains(e.target)) {
+            if (!colors.contains(e.target) && !e.target.closest('.nt-options')) {
                 self.modalContainer.classList.remove('show-colors');
                 colors.setAttribute('aria-expanded', 'false');
             }
@@ -3073,7 +3091,7 @@
             }
         });
         document.addEventListener('keydown', function (e) {
-            if (self.section.hidden || !(e.metaKey || e.ctrlKey) || document.querySelector('.modal-overlay.active:not(#note-modal-overlay)')) return;
+            if (self.section.hidden || self.tools?.dialogOpen() || !(e.metaKey || e.ctrlKey) || document.querySelector('.modal-overlay.active:not(#note-modal-overlay)')) return;
             var key = e.key.toLowerCase();
             if (key === 'k') {
                 e.preventDefault();
@@ -3309,7 +3327,7 @@
                     self._hideUnsavedDialog();
                     return;
                 }
-                if (self.section.hidden) return;
+                if (self.section.hidden || self.tools?.dialogOpen() || e.defaultPrevented) return;
                 if (self.folderOverlay.classList.contains('active') || self.moveOverlay.classList.contains('active')) {
                     self._closeFolderModal();
                     self._closeMoveModal();
@@ -3432,6 +3450,7 @@
                 if (!self.isEditing) return;
                 var clipboardData = e.clipboardData || window.clipboardData;
                 if (!clipboardData) return;
+                if (self.tools && self.tools.paste(e, clipboardData)) return;
                 var imageFiles = [];
                 Array.from(clipboardData.items || []).forEach(function (item) {
                     if (item.kind === 'file' && item.type && item.type.indexOf('image/') === 0) {
@@ -3484,6 +3503,7 @@
                     if (index !== -1 && self.editingNoteId) {
                         var note = self.notes.find(function (n) { return n.id === self.editingNoteId; });
                         if (note) {
+                            var checkpoint = self.tools?.checkpoint(note, note.title, sanitizeNoteHtml(self.contentEditor.innerHTML));
                             if (note.contentHtml) {
                                 note.contentHtml = sanitizeNoteHtml(self.contentEditor.innerHTML);
                                 note.content = notionHtmlToMarkdown(note.contentHtml);
@@ -3495,7 +3515,8 @@
                                 });
                             }
                             note.updatedAt = new Date().toISOString();
-                            self._saveNotes();
+                            self._captureNoteDraft();
+                            self._saveNotes(checkpoint);
                             self._render();
                         }
                     }
@@ -4065,6 +4086,7 @@
             case 'outdent': this._adjustEditorIndent(-1); break;
             case 'quote': this._insertHtml('<blockquote><p>' + (text || 'Trích dẫn') + '</p></blockquote>'); break;
             case 'table':
+                if (this.tools) return this.tools.picker();
                 this._insertHtml(this._renderNoteMarkdown('| Tiêu đề 1 | Tiêu đề 2 |\n| --- | --- |\n| Mục 1 | Mục 2 |'));
                 var tables = this.contentEditor.querySelectorAll('table');
                 this.activeTable = tables.length ? tables[tables.length - 1] : null;
@@ -4291,6 +4313,7 @@
 
     NoteApp.prototype._setNoteModalMode = function (isEditing) {
         this.isEditing = isEditing;
+        if (!isEditing && this.tools) this.tools.leaveTable();
         if (this.modalContainer) {
             this.modalContainer.classList[isEditing ? 'add' : 'remove']('edit-mode');
             this.modalContainer.classList[isEditing ? 'remove' : 'add']('view-mode');
@@ -4381,7 +4404,7 @@
             // Open new note directly in Edit Mode
             this._setNoteModalMode(true);
             setTimeout(function () {
-                if (self.titleInput && self.isEditing && !self.editingNoteId) self.titleInput.focus();
+                if (self.titleInput && self.isEditing && !self.editingNoteId && !self.tools?.dialogOpen() && !self.contentEditor.contains(document.activeElement)) self.titleInput.focus();
             }, 200);
         }
 
@@ -4399,6 +4422,7 @@
         this.activeTable = null;
         this._captureNoteDraft();
         if (this.section) this._highlightNote();
+        if (this.tools) this.tools.reset(true);
         if (this.toolbar) {
             var boldButton = this.toolbar.querySelector('[data-command="bold"]');
             if (boldButton) boldButton.setAttribute('aria-pressed', 'false');
@@ -4447,6 +4471,7 @@
         this.activeTable = null;
         this.activeTableCell = null;
         this.savedDraft = null;
+        if (this.tools) this.tools.reset(false);
         if (this.section) {
             clearTimeout(this.saveTimer);
             this.composing = false;
@@ -4471,10 +4496,12 @@
         }
 
         var selectedFolderId = this.folderSelect ? this.folderSelect.value : null;
+        var checkpoint;
 
         if (this.editingNoteId) {
             var note = this.notes.find(function (n) { return n.id === this.editingNoteId; }.bind(this));
             if (note) {
+                if (this.tools) checkpoint = this.tools.checkpoint(note, title, htmlContent);
                 note.title = title;
                 if (this.editorDirty) {
                     if (!note.originalMarkdown && this.importedMarkdown) note.originalMarkdown = this.importedMarkdown;
@@ -4513,7 +4540,7 @@
         if (this.section && this.activeFolderId !== 'all' && (selectedFolderId || 'uncategorized') !== this.activeFolderId) {
             this.activeFolderId = selectedFolderId || 'uncategorized';
         }
-        this._saveNotes();
+        this._saveNotes(checkpoint);
         this._renderFolders();
         this._render();
 
@@ -4743,10 +4770,11 @@
             onConfirm: function () {
                 if (!self._closeModal()) return;
                 var sel = self.selectedIds;
+                var removed = self.notes.filter(function (n) { return sel.has(n.id) && n.versionCount; });
                 self.notes = self.notes.filter(function (n) { return !sel.has(n.id); });
                 self.selectedIds.clear();
                 self._updateDeleteBtn();
-                self._saveNotes();
+                self._saveNotes(null, removed);
                 self._renderFolders();
                 self._render();
             }
@@ -4905,7 +4933,7 @@
     // =========================================================
     //  FIRESTORE PERSISTENCE
     // =========================================================
-    NoteApp.prototype._saveNotes = function () {
+    NoteApp.prototype._saveNotes = function (checkpoint, removed) {
         if (!currentUser) return;
         try {
             localStorage.setItem('flowhub_notes_backup_' + currentUser.uid, JSON.stringify({
@@ -4916,10 +4944,31 @@
 
         var self = this, revision = ++this.revision;
         this.sync.textContent = 'Đang lưu…';
-        userDocRef('data').doc('notes').set({
-            items: this.notes,
-            folders: this.folders
-        }).then(function () {
+        var ref = userDocRef('data').doc('notes');
+        var payload = { items: this.notes, folders: this.folders };
+        var write;
+        if (checkpoint || removed?.length) {
+            var batch = db.batch(), operations = 1, cleanup = [];
+            batch.set(ref, payload);
+            if (checkpoint) batch.set(checkpoint.ref, checkpoint.data);
+            (removed || []).forEach(function (note) {
+                var history = userDocRef('noteHistory').doc(note.id).collection('versions');
+                for (var i = 0; i < Math.min(10, note.versionCount); i++) {
+                    if (operations >= 450) {
+                        cleanup.push(db.batch());
+                        operations = 0;
+                    }
+                    (cleanup.at(-1) || batch).delete(history.doc(String(i)));
+                    operations++;
+                }
+            });
+            write = batch.commit().then(function () {
+                return Promise.all(cleanup.map(function (part) { return part.commit(); }));
+            });
+        } else {
+            write = ref.set(payload);
+        }
+        write.then(function () {
             if (revision === self.revision) self.sync.textContent = '✓ Đã lưu';
         }).catch(function (err) {
             if (revision !== self.revision) return;

@@ -348,11 +348,12 @@ const schedule=[['07:00–07:15','Wake up']];
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
         await evaluate(fs.readFileSync(path.join(root, 'marked.min.js'), 'utf8'));
         await evaluate(fs.readFileSync(path.join(root, 'markdown.js'), 'utf8'));
+        await evaluate(fs.readFileSync(path.join(root, 'note-tools.js'), 'utf8'));
         // Exercise the complete Notes workspace with isolated in-memory persistence.
         await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
             (() => {
                 const sheet = document.createElement('style');
-                sheet.textContent = ${JSON.stringify(css + roomCss + assistantCss)};
+                sheet.textContent = ${JSON.stringify(css + roomCss + assistantCss + fs.readFileSync(path.join(root, 'note-tools.css'), 'utf8'))};
                 document.head.append(sheet);
                 document.getElementById('app-container').style.display = '';
                 document.getElementById('app-container').classList.remove('hidden');
@@ -362,8 +363,22 @@ const schedule=[['07:00–07:15','Wake up']];
                 ${source.slice(source.indexOf('    function generateId()'), source.indexOf('    function escapeHtml('))}
                 function escapeHtml(value) { const el = document.createElement('div'); el.textContent = value; return el.innerHTML; }
                 var currentUser = null;
-                function userDocRef() {
-                    return { doc: () => ({ set: async data => { window.noteWrite = structuredClone(data); } }) };
+                window.versions = new Map();
+                const db = { batch: () => ({
+                    set: (ref, data) => ref.set(data), delete: ref => ref.delete(), commit: async () => {}
+                }) };
+                function userDocRef(collection) {
+                    return { doc: id => collection === 'data' ?
+                        { set: async data => { window.noteWrite = structuredClone(data); } } :
+                        { collection: () => ({
+                            doc: slot => ({
+                                set: data => versions.set(id+'/'+slot,structuredClone(data)),
+                                delete: () => versions.delete(id+'/'+slot)
+                            }),
+                            get: async () => ({docs:[...versions].filter(([key]) => key.startsWith(id+'/'))
+                                .map(([,data]) => ({data:()=>data}))})
+                        }) }
+                    };
                 }
                 ${tabs}
                 ${source.slice(sanitizerStart,source.indexOf('    var PwaManager'))}
@@ -465,6 +480,7 @@ const schedule=[['07:00–07:15','Wake up']];
                 return saved.originalMarkdown===sampleMd && formatted() && !lib._hasUnsavedChanges();
             })()`),true, 'Markdown immediately after paste and after autosave: '+type);
         }
+        await require('./note-tools-browser.cjs')({evaluate,send,sessionId});
         console.log('Notes workspace browser checks passed.');
     } finally {
         if (socket) socket.close();

@@ -20,6 +20,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=2.45">
+    <link rel="stylesheet" href="note-tools.css?v=1">
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=5">
@@ -798,7 +799,7 @@
                     <span id="note-sync" role="status"></span>
                     <button id="note-pin" title="Ghim ghi chú" aria-label="Ghim ghi chú" aria-pressed="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l7 7m-2-1-6 5-1 5-7-7 5-1 5-6M8 16l-5 5"/></svg></button>
                     <button id="note-expand" title="Toàn màn hình" aria-label="Toàn màn hình"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
-                    <button id="note-colors" title="Màu thẻ" aria-label="Màu thẻ" aria-expanded="false">•••</button>
+                    <button id="note-colors" title="Tùy chọn ghi chú" aria-label="Tùy chọn ghi chú" aria-expanded="false">•••</button>
                     <button type="button" class="note-mode-btn" id="note-mode-toggle-btn" title="Chuyển chế độ">
                         <span class="mode-icon">✏️</span> <span class="mode-text" id="note-mode-btn-text" data-i18n="editNoteBtn">Chỉnh sửa</span>
                     </button>
@@ -832,11 +833,7 @@
                 <span class="notion-tool-divider"></span>
                 <div class="notion-toolbar-group">
                     <button type="button" class="notion-tool-btn" data-command="quote" title="Trích dẫn">“ Quote</button>
-                    <button type="button" class="notion-tool-btn" data-command="table" title="Chèn bảng (Table)">📊 Bảng</button>
-                    <button type="button" class="notion-tool-btn" data-command="table-row" title="Chọn một ô rồi thêm hàng ngay bên dưới">+ Hàng</button>
-                    <button type="button" class="notion-tool-btn" data-command="table-column" title="Chọn một ô rồi thêm cột ngay bên phải">+ Cột</button>
-                    <button type="button" class="notion-tool-btn notion-tool-btn-danger" data-command="table-delete-row" title="Chọn một ô rồi xoá hàng chứa ô đó">− Hàng</button>
-                    <button type="button" class="notion-tool-btn notion-tool-btn-danger" data-command="table-delete-column" title="Chọn một ô rồi xoá cột chứa ô đó">− Cột</button>
+                    <button type="button" class="notion-tool-btn" data-command="table" title="Chèn bảng (Table)">▦ Bảng</button>
                     <button type="button" class="notion-tool-btn" data-command="code" title="Khối mã (```)">‹/› Code</button>
                 </div>
                 <span class="notion-tool-divider"></span>
@@ -1184,7 +1181,8 @@
     <script src="todo-planner.js?v=1"></script>
     <script src="push-config.js"></script>
     <script src="todo-push.js"></script>
-    <script src="app.js?v=2.42"></script>
+    <script src="note-tools.js?v=1"></script>
+    <script src="app.js?v=2.43"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>
