@@ -345,6 +345,90 @@ const schedule=[['07:00–07:15','Wake up']];
             document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === 3)`), true,
         'Switching accounts hides Freedom and clears its attachment');
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
+        // Exercise the complete Notes workspace with isolated in-memory persistence.
+        await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
+            (() => {
+                const sheet = document.createElement('style');
+                sheet.textContent = ${JSON.stringify(css + roomCss + assistantCss)};
+                document.head.append(sheet);
+                document.getElementById('app-container').style.display = '';
+                document.getElementById('app-container').classList.remove('hidden');
+                document.getElementById('login-page').remove();
+                document.getElementById('loading-overlay').remove();
+                ${source.slice(source.indexOf('var LANG ='), source.indexOf('var THEME_STORAGE_KEY'))}
+                ${source.slice(source.indexOf('    function generateId()'), source.indexOf('    function escapeHtml('))}
+                function escapeHtml(value) { const el = document.createElement('div'); el.textContent = value; return el.innerHTML; }
+                var currentUser = null;
+                function userDocRef() {
+                    return { doc: () => ({ set: async data => { window.noteWrite = structuredClone(data); } }) };
+                }
+                ${tabs}
+                ${source.slice(sanitizerStart,source.indexOf('    var PwaManager'))}
+                ${source.slice(source.indexOf('    function initAccessibleModals()'),source.indexOf('    // =====',source.indexOf('    function initAccessibleModals()')))}
+                initTabs();
+                initAccessibleModals();
+                const library = window.__noteApp = new NoteApp();
+                currentUser = { uid: 'fake' };
+                library.notes = [
+                    {id:'a',title:'Kế hoạch',contentHtml:'<p>Ghi chú đầu</p>',updatedAt:'2026-01-02'},
+                    {id:'b',title:'Du lịch',contentHtml:'<p>'+'x'.repeat(240)+' Đà Lạt</p>',updatedAt:'2026-01-01'}
+                ];
+                library._renderFolders();
+                library._render();
+                document.getElementById('tab-notes').click();
+            })();`);
+        assert.equal(await evaluate(`window.lib = window.__noteApp; lib.editingNoteId`), 'a');
+        assert.equal(await evaluate(`(async () => {
+            const text = lib.contentEditor.firstChild.firstChild;
+            text.data = 'Nội dung mới';
+            lib.contentEditor.focus();
+            getSelection().collapse(text, 4);
+            lib.contentEditor.dispatchEvent(new Event('input', {bubbles:true}));
+            await new Promise(resolve => setTimeout(resolve, 1100));
+            return noteWrite.items[0].contentHtml.includes('Nội dung mới') &&
+                getSelection().anchorNode === text && getSelection().anchorOffset === 4;
+        })()`), true, 'Autosave preserves caret');
+        assert.equal(await evaluate(`lib.titleInput.value='Đã đổi'; lib.query.value='đà lạt';
+            lib.query.dispatchEvent(new Event('input')); lib.editingNoteId==='b' && noteWrite.items[0].title==='Đã đổi'`), true,
+            'Changing search saves the previous draft and matches text beyond preview');
+        assert.equal(await evaluate(`lib.pin.click(); lib.query.value=''; lib.query.dispatchEvent(new Event('input'));
+            lib.gridEl.querySelector('.note-card').dataset.id==='b' && noteWrite.items[1].pinned`), true);
+        assert.equal(await evaluate(`document.getElementById('notes-view').click();
+            lib.section.classList.contains('notes-tiles') && !lib.overlay.classList.contains('active')`), true);
+        await evaluate(`document.getElementById('notes-view').click();
+            document.getElementById('note-add-btn').click(); lib.titleInput.value='Mới';
+            lib.gridEl.querySelector('.note-card').click();`);
+        assert.equal(await evaluate('noteWrite.items.length'), 3, 'Switching saves a new note once');
+        for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1440,900]]) {
+            await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
+            for (const theme of ['light','dark']) {
+                assert.equal(await evaluate(`(async () => {
+                    document.documentElement.dataset.theme='${theme}';
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const rect = lib.overlay.getBoundingClientRect();
+                    const tools = lib.toolbar.getBoundingClientRect();
+                    return lib.section.classList.contains('notes-split') === ${width>=768} &&
+                        rect.width > 0 && rect.right <= innerWidth+1 && rect.bottom <= innerHeight+1 &&
+                        tools.height > 0 && tools.height < 70 && tools.bottom <= innerHeight+1 &&
+                        lib.toolbar.scrollWidth <= lib.toolbar.clientWidth+1 && lib.editingNoteId === 'b';
+                })()`),true,`Notes editor fits after rotation at ${width}px in ${theme}`);
+            }
+        }
+        assert.equal(await evaluate(`document.body.classList.contains('modal-open')`), false, 'Split editor does not trap focus');
+        await evaluate(`lib.expander.click()`);
+        assert.equal(await evaluate(`document.body.classList.contains('modal-open')`), true, 'Full screen editor takes focus');
+        await evaluate(`lib.expander.click(); lib.folders=[{id:'work',name:'Công việc'}]; lib._renderFolders();
+            document.getElementById('notes-select').click();
+            lib.gridEl.querySelectorAll('.note-card')[0].click();
+            lib.gridEl.querySelectorAll('.note-card')[1].click();`);
+        assert.equal(await evaluate('lib.selectedIds.size'), 2);
+        assert.equal(await evaluate(`lib.moveBtn.click(); lib.moveList.querySelector('[data-folder-id="work"]').click();
+            lib.foldersBar.querySelector('[data-folder-id="work"]').click();
+            lib.gridEl.querySelectorAll('.note-card').length===2 && !lib.selecting && lib.folderSelect.value==='work'`),true,
+            'Moving selected notes updates the folder and the editor');
+        assert.equal(await evaluate(`document.getElementById('note-more').click();
+            lib.toolbar.querySelector('[data-command="table"]').offsetWidth > 0`), true, 'More tools exposes table controls');
+        console.log('Notes workspace browser checks passed.');
     } finally {
         if (socket) socket.close();
         browser.kill();

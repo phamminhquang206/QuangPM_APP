@@ -659,6 +659,7 @@
         document.getElementById('btn-logout').addEventListener('click', async function () {
             setAccountMenuOpen(false);
             if (window.confirm(t('logoutConfirm'))) {
+                if (window.__noteApp && !window.__noteApp._closeModal()) return;
                 await window.todoPush?.logout();
                 auth.signOut();
             }
@@ -772,6 +773,10 @@
                 }
             });
 
+            if (window.__noteApp) {
+                if (tab === 'notes') window.__noteApp._showFirst();
+                else window.__noteApp._flushDraft();
+            }
             if (moveFocus) btn.focus({ preventScroll: true });
 
             if (tab === 'prices' && window.FlowHubStockFeature) {
@@ -839,15 +844,17 @@
             return Array.from(overlay.querySelectorAll(focusableSelector)).filter(isFocusable);
         }
 
+        function isActiveDialog(overlay) {
+            return overlay.classList.contains('active') && !overlay.closest('[hidden], .notes-split:not(.notes-expanded)');
+        }
+
         function getTopModal() {
-            var active = overlays.filter(function (overlay) {
-                return overlay.classList.contains('active');
-            });
+            var active = overlays.filter(isActiveDialog);
             return active.length ? active[active.length - 1] : null;
         }
 
         function focusModal(overlay) {
-            if (!overlay || !overlay.classList.contains('active')) return;
+            if (!overlay || !isActiveDialog(overlay)) return;
             if (overlay.contains(document.activeElement)) return;
 
             var preferred = overlay.querySelector('[autofocus]');
@@ -865,11 +872,15 @@
         }
 
         function handleStateChange(overlay) {
-            var isActive = overlay.classList.contains('active');
+            var isActive = isActiveDialog(overlay);
+            var inline = !!overlay.closest('.notes-split:not(.notes-expanded)');
+            overlay.setAttribute('aria-hidden', String(!overlay.classList.contains('active')));
+            overlay.setAttribute('aria-modal', String(!inline));
+            overlay.setAttribute('role', inline ? 'region' : 'dialog');
             var wasActive = activeState.get(overlay);
             if (isActive === wasActive) return;
             activeState.set(overlay, isActive);
-            overlay.setAttribute('aria-hidden', String(!isActive));
+
 
             if (isActive) {
                 if (!overlay.contains(document.activeElement)) {
@@ -882,6 +893,7 @@
             }
 
             syncBodyLock();
+            if (inline || overlay.closest('[hidden]')) return;
             requestAnimationFrame(function () {
                 var topModal = getTopModal();
                 if (topModal) {
@@ -899,7 +911,9 @@
             overlay.setAttribute('aria-modal', 'true');
 
             var title = overlay.querySelector('.modal-title, .confirm-modal-title, .reminder-alert-title, h3');
-            if (title) {
+            if (overlay.id === 'note-modal-overlay') {
+                overlay.setAttribute('aria-label', 'Nội dung ghi chú');
+            } else if (title) {
                 if (!title.id) {
                     generatedTitleId += 1;
                     title.id = 'modal-title-' + generatedTitleId;
@@ -921,9 +935,11 @@
             activeState.set(overlay, overlay.classList.contains('active'));
             overlay.setAttribute('aria-hidden', String(!overlay.classList.contains('active')));
 
-            new MutationObserver(function () {
-                handleStateChange(overlay);
-            }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+            var observer = new MutationObserver(function () { handleStateChange(overlay); });
+            observer.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+            if (overlay.id === 'note-modal-overlay') {
+                observer.observe(document.getElementById('notes-section'), { attributes: true, attributeFilter: ['class', 'hidden'] });
+            }
         });
 
         document.addEventListener('keydown', function (event) {
@@ -953,7 +969,7 @@
                 return;
             }
 
-            if (event.key !== 'Escape') return;
+            if (event.key !== 'Escape' || topModal.id === 'note-modal-overlay') return;
 
             var dismissButton = topModal.querySelector(
                 '.modal-close, [id$="-cancel"], [id$="-dismiss"], [id$="-done"], [id$="-continue"], [data-modal-dismiss]'
@@ -2876,6 +2892,7 @@
         this.activeTableCell = null;
 
         this._cacheElements();
+        this._initWorkspace();
         this._bindEvents();
         this._loadNotes();
     }
@@ -2929,6 +2946,187 @@
         this.moveCloseBtn = document.getElementById('note-move-modal-close');
     };
 
+    NoteApp.prototype._initWorkspace = function () {
+        var self = this;
+        var byId = function (id) { return document.getElementById(id); };
+        this.section = byId('notes-section');
+        this.section.appendChild(this.overlay);
+        this.query = byId('notes-query');
+        this.order = byId('notes-order');
+        this.folderMenu = byId('notes-folders');
+        this.sync = byId('note-sync');
+        this.pin = byId('note-pin');
+        this.expander = byId('note-expand');
+        this.wide = matchMedia('(min-width: 768px) and (orientation: landscape)');
+        this.revision = 0;
+        this.previewCache = new WeakMap();
+        var view = byId('notes-view');
+        function layout(grid) {
+            self.section.classList.toggle('notes-tiles', grid);
+            self.section.classList.toggle('notes-split', !grid && self.wide.matches);
+            view.title = grid ? 'Chế độ danh sách' : 'Chế độ lưới';
+            view.setAttribute('aria-label', view.title);
+            self._expand(false);
+        }
+        var grid = false;
+        try { grid = localStorage.getItem('flowhub_notes_view') === 'grid'; } catch (e) {}
+        layout(grid);
+        this.wide.addEventListener('change', function () {
+            layout(grid);
+            self._showFirst();
+        });
+        view.onclick = function () {
+            if (!self._closeModal()) return;
+            grid = !grid;
+            layout(grid);
+            try { localStorage.setItem('flowhub_notes_view', grid ? 'grid' : 'list'); } catch (e) {}
+            self._render();
+        };
+        function viewport() {
+            var vv = window.visualViewport;
+            if (!vv) return;
+            self.overlay.style.setProperty('--notes-top', vv.offsetTop + 'px');
+            self.overlay.style.setProperty('--notes-height', vv.height + 'px');
+        }
+        if (window.visualViewport) {
+            visualViewport.addEventListener('resize', viewport);
+            visualViewport.addEventListener('scroll', viewport);
+            viewport();
+        }
+        this.expander.onclick = function () { self._expand(!self.section.classList.contains('notes-expanded')); };
+        byId('note-back').onclick = function () { self._closeModal(); };
+        this.query.oninput = this.order.onchange = function () {
+            if (!self._closeModal()) return;
+            self._selectMode(false);
+            self._render();
+            self.gridEl.scrollTop = 0;
+        };
+        byId('notes-select').onclick = function () { self._selectMode(!self.selecting); };
+        byId('notes-clear').onclick = function () { self._selectMode(false); };
+        this.pin.onclick = function () {
+            if (!self._flushDraft()) return;
+            var note = self.notes.find(function (n) { return n.id === self.editingNoteId; });
+            if (!note) return;
+            note.pinned = !note.pinned;
+            self._saveNotes();
+            self._render();
+        };
+        var colors = byId('note-colors');
+        colors.onclick = function () {
+            colors.setAttribute('aria-expanded', self.modalContainer.classList.toggle('show-colors'));
+        };
+        this.colorDots.forEach(function (dot, i) {
+            dot.setAttribute('aria-label', ['Mặc định','Tím','Xanh dương','Xanh lá','Cam','Đỏ'][i]);
+        });
+        document.addEventListener('click', function (e) {
+            if (!self.folderMenu.contains(e.target)) self.folderMenu.open = false;
+            if (!colors.contains(e.target)) {
+                self.modalContainer.classList.remove('show-colors');
+                colors.setAttribute('aria-expanded', 'false');
+            }
+            if (!self.toolbar.contains(e.target)) self.toolbar.removeAttribute('data-panel');
+        });
+        ['headings','more'].forEach(function (panel) {
+            var button = byId('note-' + panel);
+            button.onmousedown = function (e) { e.preventDefault(); };
+            button.onclick = function () {
+                self.toolbar.dataset.panel = self.toolbar.dataset.panel === panel ? '' : panel;
+            };
+        });
+        this.toolbar.querySelectorAll('[data-command]').forEach(function (btn) {
+            btn.setAttribute('aria-label', btn.title);
+        });
+        this.gridEl.addEventListener('keydown', function (e) {
+            if (e.target.matches('.note-card') && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                e.target.click();
+            }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (self.section.hidden || !(e.metaKey || e.ctrlKey) || document.querySelector('.modal-overlay.active:not(#note-modal-overlay)')) return;
+            var key = e.key.toLowerCase();
+            if (key === 'k') {
+                e.preventDefault();
+                if (!self._closeModal()) return;
+                self.query.focus();
+                self.query.select();
+            } else if (key === 'enter') {
+                e.preventDefault();
+                self._openModal(null);
+            } else if (key === 's' && self.isEditing) {
+                e.preventDefault();
+                self._flushDraft();
+            }
+        });
+        // Rich commands, pasted blocks and table edits can mutate the DOM without an input event.
+        var schedule = function () {
+            if (!self.isEditing || self.composing) return;
+            clearTimeout(self.saveTimer);
+            self.saveTimer = setTimeout(function () { self._flushDraft(); }, 900);
+        };
+        this.scheduleSave = schedule;
+        this.overlay.addEventListener('input', schedule);
+        this.overlay.addEventListener('change', schedule);
+        this.overlay.addEventListener('click', function (e) {
+            if (e.target.closest('.color-dot, [data-command]')) schedule();
+        });
+        this.overlay.addEventListener('compositionstart', function () { self.composing = true; clearTimeout(self.saveTimer); });
+        this.overlay.addEventListener('compositionend', function () { self.composing = false; schedule(); });
+        new MutationObserver(schedule).observe(this.contentEditor, { childList: true, characterData: true, subtree: true });
+        window.addEventListener('pagehide', function () { self._flushDraft(); });
+        document.addEventListener('visibilitychange', function () { if (document.hidden) self._flushDraft(); });
+    };
+
+    NoteApp.prototype._expand = function (expanded) {
+        this.section.classList.toggle('notes-expanded', expanded);
+        this.expander.title = expanded ? 'Thu nhỏ' : 'Toàn màn hình';
+        this.expander.setAttribute('aria-label', this.expander.title);
+        this.expander.setAttribute('aria-pressed', String(expanded));
+    };
+
+    NoteApp.prototype._selectMode = function (enabled) {
+        this.selecting = enabled;
+        this.section.classList.toggle('notes-selecting', enabled);
+        document.getElementById('notes-select').setAttribute('aria-pressed', String(enabled));
+        this.section.querySelector('.notes-batch-actions').hidden = !enabled;
+        if (!enabled) {
+            this.deleteBtn.classList.remove('visible');
+            this.moveBtn.classList.remove('visible');
+            this.selectedIds.clear();
+            this.gridEl.querySelectorAll('.note-select:checked').forEach(function (box) { box.checked = false; });
+            this._updateCardSelection();
+        }
+    };
+
+    NoteApp.prototype._flushDraft = function () {
+        clearTimeout(this.saveTimer);
+        if (!this.isEditing || !this._hasUnsavedChanges()) return true;
+        if (!this.editingNoteId && !this.titleInput.value.trim() && !this.contentEditor.textContent.trim() &&
+            !this.contentEditor.querySelector('img,table,hr,input') && !this.pendingImageUploads) return true;
+        if (this.savedDraft.html !== sanitizeNoteHtml(this.contentEditor.innerHTML)) this.editorDirty = true;
+        return this._saveFromModal(true);
+    };
+
+    NoteApp.prototype._showFirst = function () {
+        if (this.section.hidden || !this.section.classList.contains('notes-split') || this.overlay.classList.contains('active')) return;
+        var first = this.gridEl.querySelector('.note-card');
+        if (first) this._openModal(first.dataset.id);
+    };
+
+    NoteApp.prototype._highlightNote = function () {
+        var id = this.editingNoteId;
+        this.gridEl.querySelectorAll('.note-card').forEach(function (card) {
+            card.classList.toggle('is-current', card.dataset.id === id);
+        });
+        var note = this.notes.find(function (n) { return n.id === id; });
+        this.pin.disabled = !note;
+        this.pin.setAttribute('aria-pressed', String(!!note && !!note.pinned));
+        this.pin.title = note && note.pinned ? 'Bỏ ghim' : 'Ghim ghi chú';
+        this.pin.setAttribute('aria-label', this.pin.title);
+        document.getElementById('note-edited').textContent = note && (note.updatedAt || note.createdAt)
+            ? new Date(note.updatedAt || note.createdAt).toLocaleString('vi-VN', { dateStyle:'long', timeStyle:'short' }) : '';
+    };
+
     NoteApp.prototype._showFolderDropdown = function (folderId, x, y) {
         if (!this.folderDropdownMenu) return;
         this.activeDropdownFolderId = String(folderId);
@@ -2977,11 +3175,15 @@
         if (this.newFolderBtn) {
             this.newFolderBtn.addEventListener('click', function () {
                 self._hideFolderDropdown();
+                self.folderMenu.open = false;
                 self._openFolderModal(null);
             });
         }
 
         if (this.foldersBar) {
+            this.foldersBar.addEventListener('keydown', function (e) {
+                if (e.target.matches('div.folder-pill') && ['Enter', ' '].includes(e.key)) { e.preventDefault(); e.target.click(); }
+            });
             this.foldersBar.addEventListener('click', function (e) {
                 var menuTrigger = e.target.closest('.folder-menu-trigger');
                 if (menuTrigger) {
@@ -3000,6 +3202,9 @@
                 var pill = e.target.closest('.folder-pill');
                 if (pill) {
                     var folderId = pill.getAttribute('data-folder-id');
+                    if (!self._closeModal()) return;
+                    self._selectMode(false);
+                    self.folderMenu.open = false;
                     self.activeFolderId = folderId;
                     self._hideFolderDropdown();
                     self._renderFolders();
@@ -3074,13 +3279,20 @@
                     self._hideUnsavedDialog();
                     return;
                 }
+                if (self.section.hidden) return;
+                if (self.folderOverlay.classList.contains('active') || self.moveOverlay.classList.contains('active')) {
+                    self._closeFolderModal();
+                    self._closeMoveModal();
+                    return;
+                }
+                if (self.folderMenu.open) { self.folderMenu.open = false; return; }
+                if (self.selecting) { self._selectMode(false); return; }
+                if (self.section.classList.contains('notes-expanded')) { self._expand(false); return; }
                 if (self.overlay && self.overlay.classList.contains('active')) {
                     e.preventDefault();
                     self._closeModal();
                     return;
                 }
-                if (self.folderOverlay && self.folderOverlay.classList.contains('active')) self._closeFolderModal();
-                if (self.moveOverlay && self.moveOverlay.classList.contains('active')) self._closeMoveModal();
             }
         });
         if (this.unsavedContinueBtn) this.unsavedContinueBtn.addEventListener('click', function () { self._hideUnsavedDialog(); });
@@ -3132,6 +3344,7 @@
                 if (!btn) return;
                 var cmd = btn.getAttribute('data-command');
                 self._handleToolbarCommand(cmd);
+                self.toolbar.removeAttribute('data-panel');
             });
         }
 
@@ -3352,7 +3565,7 @@
             }
         };
 
-        this.gridEl.addEventListener('mousedown', startPress);
+        this.gridEl.addEventListener('mousedown', function (e) { if (!isLongPress) startPress(e); });
         this.gridEl.addEventListener('touchstart', startPress, { passive: true });
         this.gridEl.addEventListener('mouseup', cancelPress);
         this.gridEl.addEventListener('mouseleave', cancelPress);
@@ -3375,7 +3588,8 @@
 
             // Click folder badge on note card -> filter by that folder
             var folderBadge = e.target.closest('.note-card-folder');
-            if (folderBadge) {
+            if (folderBadge && !self.selecting) {
+                if (!self._closeModal()) return;
                 e.stopPropagation();
                 var fid = folderBadge.getAttribute('data-folder-id');
                 if (fid) {
@@ -3395,7 +3609,9 @@
 
             if (e.target.classList.contains('note-select')) return;
             var card = e.target.closest('.note-card');
-            if (card) self._openModal(card.getAttribute('data-id'));
+            if (!card) return;
+            if (self.selecting) card.querySelector('.note-select').click();
+            else self._openModal(card.getAttribute('data-id'));
         });
     };
 
@@ -3784,6 +4000,12 @@
         var text = escapeHtml(selected);
 
         switch (cmd) {
+            case 'link':
+                var url = window.prompt('Đường dẫn (https://)', 'https://');
+                if (url && /^https?:\/\/[^\s]+$/i.test(url.trim())) {
+                    this._insertHtml('<a href="' + escapeHtml(url.trim()).replace(/"/g, '&quot;') + '">' + (text || escapeHtml(url.trim())) + '</a>');
+                }
+                break;
             case 'h1': this._insertHtml('<h1>' + (text || 'Tiêu đề') + '</h1>'); break;
             case 'h2': this._insertHtml('<h2>' + (text || 'Tiêu đề') + '</h2>'); break;
             case 'h3': this._insertHtml('<h3>' + (text || 'Tiêu đề') + '</h3>'); break;
@@ -3976,6 +4198,7 @@
         }).then(function () {
             if (batchId !== self.imageUploadBatchId) return;
             self._resetImageUploadUi();
+            self.scheduleSave();
         });
     };
 
@@ -4042,7 +4265,7 @@
         }
         if (this.isEditing) {
             // User clicked "✓ Xong" -> Save content and return to safe View Mode!
-            if (!this._saveFromModal(true)) return;
+            if (!this._flushDraft()) return;
             this._setNoteModalMode(false);
             if (document.activeElement) document.activeElement.blur();
         } else {
@@ -4057,6 +4280,16 @@
     };
 
     NoteApp.prototype._openModal = function (noteId) {
+        if (this.section) {
+            if (!this._flushDraft()) return false;
+            this._selectMode(false);
+            if (!noteId && this.query.value) {
+                this.query.value = '';
+                this._render();
+            }
+            this.toolbar.removeAttribute('data-panel');
+            this.modalContainer.querySelector('.notion-modal-body').scrollTop = 0;
+        }
         this.editingNoteId = noteId;
         if (this.pendingImageUploads === 0) this._setImageUploadStatus('', false);
         if (this.colorDots) {
@@ -4074,8 +4307,7 @@
             this.currentColor = note.color || 'default';
             if (this.folderSelect) this.folderSelect.value = note.folderId || '';
 
-            // Open existing note in View Mode
-            this._setNoteModalMode(false);
+            this._setNoteModalMode(true);
         } else {
             if (this.modalTitle) this.modalTitle.textContent = '';
             if (this.titleInput) this.titleInput.value = '';
@@ -4092,7 +4324,7 @@
             // Open new note directly in Edit Mode
             this._setNoteModalMode(true);
             setTimeout(function () {
-                if (self.titleInput) self.titleInput.focus();
+                if (self.titleInput && self.isEditing && !self.editingNoteId) self.titleInput.focus();
             }, 200);
         }
 
@@ -4110,6 +4342,7 @@
         this.importedMarkdown = null;
         this.activeTable = null;
         this._captureNoteDraft();
+        if (this.section) this._highlightNote();
         if (this.toolbar) {
             var boldButton = this.toolbar.querySelector('[data-command="bold"]');
             if (boldButton) boldButton.setAttribute('aria-pressed', 'false');
@@ -4139,6 +4372,7 @@
     };
 
     NoteApp.prototype._closeModal = function (force) {
+        if (this.section && !force) force = this._flushDraft();
         if (!force && this._hasUnsavedChanges()) {
             if (this.unsavedOverlay) {
                 this.unsavedOverlay.classList.add('active');
@@ -4157,6 +4391,12 @@
         this.activeTable = null;
         this.activeTableCell = null;
         this.savedDraft = null;
+        if (this.section) {
+            clearTimeout(this.saveTimer);
+            this.composing = false;
+            this._expand(false);
+            this._highlightNote();
+        }
         return true;
     };
 
@@ -4205,15 +4445,17 @@
             this.editingNoteId = newNote.id;
         }
 
-        if (this.contentEditor) {
+        // Replacing the live editor during autosave resets selection, IME and undo history.
+        if (!keepOpen && this.contentEditor) {
             this.contentEditor.innerHTML = htmlContent;
             this._protectEditorChrome();
         }
         this.editorDirty = false;
-        this.activeTable = null;
-        this.activeTableCell = null;
         this._captureNoteDraft();
 
+        if (this.section && this.activeFolderId !== 'all' && (selectedFolderId || 'uncategorized') !== this.activeFolderId) {
+            this.activeFolderId = selectedFolderId || 'uncategorized';
+        }
         this._saveNotes();
         this._renderFolders();
         this._render();
@@ -4277,7 +4519,7 @@
             var isActive = (String(self.activeFolderId) === String(f.id)) ? ' active' : '';
             var count = folderCounts[f.id] || 0;
 
-            html += '<div class="folder-pill' + isActive + '" data-folder-id="' + f.id + '">' +
+            html += '<div tabindex="0" role="button" class="folder-pill' + isActive + '" data-folder-id="' + f.id + '">' +
                 '<span>📁 ' + escapeHtml(f.name) + '</span>' +
                 '<span class="folder-count">' + count + '</span>' +
                 '<span class="folder-pill-actions">' +
@@ -4287,6 +4529,14 @@
         });
 
         this.foldersBar.innerHTML = html;
+        var active = this.folders.find(function (f) { return f.id === self.activeFolderId; });
+        document.getElementById('notes-folder-name').textContent = active ? active.name :
+            this.activeFolderId === 'uncategorized' ? t('uncategorized') : 'Tất cả thư mục';
+        if (this.overlay.classList.contains('active')) {
+            var selected = this.folderSelect.value;
+            this._updateFolderSelectDropdown();
+            this.folderSelect.value = this.folders.some(function (f) { return f.id === selected; }) ? selected : '';
+        }
     };
 
     NoteApp.prototype._openFolderModal = function (folderId) {
@@ -4329,7 +4579,9 @@
                 name: name,
                 createdAt: new Date().toISOString()
             };
+            if (!this._closeModal()) return;
             this.folders.push(newFolder);
+            this._selectMode(false);
             this.activeFolderId = newFolder.id;
         }
 
@@ -4350,6 +4602,7 @@
             message: t('confirmDeleteFolderMsg'),
             confirmText: t('confirmDelete'),
             onConfirm: function () {
+                if (!self._closeModal()) return;
                 // Move notes in this folder to uncategorized
                 self.notes.forEach(function (n) {
                     if (String(n.folderId) === strFid) {
@@ -4406,6 +4659,7 @@
     };
 
     NoteApp.prototype._moveSelectedToFolder = function (targetFolderId) {
+        if (!this._closeModal()) return;
         var sel = this.selectedIds;
         this.notes.forEach(function (n) {
             if (sel.has(n.id)) {
@@ -4430,6 +4684,7 @@
             message: t('confirmDeleteNotesMsg'),
             confirmText: t('confirmDelete'),
             onConfirm: function () {
+                if (!self._closeModal()) return;
                 var sel = self.selectedIds;
                 self.notes = self.notes.filter(function (n) { return !sel.has(n.id); });
                 self.selectedIds.clear();
@@ -4443,6 +4698,7 @@
 
     NoteApp.prototype._updateDeleteBtn = function () {
         var hasSelection = this.selectedIds.size > 0;
+        this._selectMode(hasSelection);
         if (this.deleteBtn) {
             this.deleteBtn.classList[hasSelection ? 'add' : 'remove']('visible');
             if (hasSelection) {
@@ -4464,7 +4720,7 @@
         });
     };
 
-    NoteApp.prototype._getPreviewText = function (content, isHtml) {
+    NoteApp.prototype._getPreviewText = function (content, isHtml, full) {
         if (!content) return '';
         var rendered = isHtml ? sanitizeNoteHtml(content) : this._renderNoteMarkdown(content);
         var container = document.createElement('div');
@@ -4485,6 +4741,7 @@
         });
 
         var preview = (container.textContent || '').replace(/\s+/g, ' ').trim();
+        if (full) return preview;
         var maxLength = 180;
         if (preview.length > maxLength) {
             preview = preview.substring(0, maxLength - 1).replace(/\s+\S*$/, '').trim() + '…';
@@ -4500,21 +4757,42 @@
             var timestamp = Date.parse(note.updatedAt || note.createdAt || '') || 0;
             return { note: note, timestamp: timestamp, index: index };
         }).sort(function (a, b) {
-            return b.timestamp - a.timestamp || a.index - b.index;
+            return Number(!!b.note.pinned) - Number(!!a.note.pinned) || b.timestamp - a.timestamp || a.index - b.index;
         }).map(function (entry) {
             return entry.note;
         });
     };
 
     NoteApp.prototype._render = function () {
-        // Filter notes by activeFolderId
+        var query = this.query.value.trim().toLocaleLowerCase('vi');
         var self = this;
+        function preview(n) {
+            var source = n.contentHtml || n.content || '';
+            var cached = self.previewCache.get(n);
+            if (!cached || cached.source !== source) {
+                cached = { source: source, text: self._getPreviewText(source, !!n.contentHtml, true) };
+                self.previewCache.set(n, cached);
+            }
+            return cached.text;
+        }
+        // Filter notes by activeFolderId
         var filtered = this.notes.filter(function (n) {
+            if (query && !((n.title || '') + ' ' + preview(n)).toLocaleLowerCase('vi').includes(query)) return false;
             if (self.activeFolderId === 'all') return true;
             if (self.activeFolderId === 'uncategorized') return !n.folderId;
             return n.folderId === self.activeFolderId;
         });
         filtered = this._sortNotesByRecent(filtered);
+        var order = this.order.value;
+        if (order !== 'recent') filtered.sort(function (a,b) {
+            return Number(!!b.pinned) - Number(!!a.pinned) || (order === 'name'
+                ? (a.title || '').localeCompare(b.title || '', 'vi')
+                : new Date(a.updatedAt || a.createdAt) - new Date(b.updatedAt || b.createdAt));
+        });
+        if (!filtered.length && query) {
+            this.gridEl.innerHTML = '<div class="notes-empty">Không tìm thấy ghi chú</div>';
+            return;
+        }
 
         if (filtered.length === 0) {
             if (this.activeFolderId !== 'all') {
@@ -4535,29 +4813,36 @@
         var folderMap = {};
         this.folders.forEach(function (f) { folderMap[f.id] = f.name; });
 
+        var previousGroup;
         filtered.forEach(function (note) {
+            var group = note.pinned ? 'Đã ghim' : order === 'recent' ? 'Gần đây' : 'Ghi chú';
+            if (previousGroup !== group) html += '<h3 class="notes-group">' + group + '</h3>';
+            previousGroup = group;
             var checked = sel.has(note.id);
             var colorAttr = note.color && note.color !== 'default' ? ' data-color="' + note.color + '"' : '';
             var dateObj = new Date(note.updatedAt || note.createdAt);
-            var dateStr = dateObj.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
-                dateObj.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-
+            var today = new Date();
+            var dateStr = dateObj.toDateString() === today.toDateString()
+                ? dateObj.toLocaleTimeString(locale, {hour:'2-digit', minute:'2-digit'})
+                : dateObj.toLocaleDateString(locale, {day:'numeric', month:'short', year: dateObj.getFullYear() === today.getFullYear() ? undefined : 'numeric'});
             var folderBadge = '';
             if (note.folderId && folderMap[note.folderId]) {
-                folderBadge = '<div class="note-card-folder" data-folder-id="' + note.folderId + '" title="' + escapeHtml(folderMap[note.folderId]) + '">📁 ' + escapeHtml(folderMap[note.folderId]) + '</div>';
+                var hue = (210 + self.folders.findIndex(function (f) { return f.id === note.folderId; }) * 137) % 360;
+                folderBadge = '<div class="note-card-folder" data-folder-id="' + note.folderId + '">' +
+                    '<i style="background:hsl(' + hue + ' 65% 54%)"></i>' + escapeHtml(folderMap[note.folderId]) + '</div>';
             }
-
-            var previewText = self._getPreviewText(note.contentHtml || note.content || '', !!note.contentHtml);
-
-            html += '<div class="note-card' + (checked ? ' selected' : '') + '" data-id="' + note.id + '"' + colorAttr + '>' +
-                '<input type="checkbox" class="note-select" data-note-id="' + note.id + '"' + (checked ? ' checked' : '') + ' />' +
+            var previewText = preview(note).slice(0, 180);
+            html += '<div tabindex="0" role="button" class="note-card' + (checked ? ' selected' : '') + '" data-id="' + note.id + '"' + colorAttr + '>' +
+                '<input type="checkbox" aria-label="Chọn ghi chú" class="note-select" data-note-id="' + note.id + '"' + (checked ? ' checked' : '') + ' />' +
                 folderBadge +
-                (note.title ? '<div class="note-title">' + escapeHtml(note.title) + '</div>' : '') +
+                '<div class="note-title">' + escapeHtml(note.title || 'Không tiêu đề') + '</div>' +
                 (previewText ? '<div class="note-body">' + escapeHtml(previewText) + '</div>' : '') +
                 '<div class="note-date">' + dateStr + '</div></div>';
         });
 
         this.gridEl.innerHTML = html;
+        this._highlightNote();
+        this._showFirst();
     };
 
     // =========================================================
@@ -4572,16 +4857,40 @@
             }));
         } catch (e) {}
 
+        var self = this, revision = ++this.revision;
+        this.sync.textContent = 'Đang lưu…';
         userDocRef('data').doc('notes').set({
             items: this.notes,
             folders: this.folders
+        }).then(function () {
+            if (revision === self.revision) self.sync.textContent = '✓ Đã lưu';
+        }).catch(function (err) {
+            if (revision !== self.revision) return;
+            self.sync.textContent = 'Lỗi đồng bộ';
+            console.error('Note sync failed', err);
         });
     };
 
     NoteApp.prototype._loadNotes = function () {
+        var revision = ++this.revision;
+        this._closeModal(true);
+        this._selectMode(false);
+        this.titleInput.value = '';
+        this.contentEditor.replaceChildren();
+        this.moveList.replaceChildren();
+        this.folderNameInput.value = '';
+        this.query.value = '';
+        this.activeFolderId = 'all';
+        this.sync.textContent = '';
+        this.folderMenu.open = false;
+        this._closeMoveModal();
+        this._closeFolderModal();
+        this._hideFolderDropdown();
         var user = currentUser;
         this.notes = [];
         this.folders = [];
+        this._renderFolders();
+        this._render();
         try {
             var cached = user && localStorage.getItem('flowhub_notes_backup_' + user.uid);
             if (cached) {
@@ -4595,19 +4904,16 @@
             }
         } catch (e) {}
 
-        if (!currentUser) {
-            if (!this.notes) this.notes = [];
-            if (!this.folders) this.folders = [];
-            this._renderFolders();
-            this._render();
-            return;
-        }
+        if (!currentUser) return;
         var self = this;
         userDocRef('data').doc('notes').get().then(function (doc) {
-            if (currentUser !== user) return;
+            if (currentUser !== user || revision !== self.revision || self._hasUnsavedChanges()) return;
             if (doc.exists && doc.data()) {
+                var openId = self.editingNoteId;
+                if (openId) self._closeModal(true);
                 self.notes = doc.data().items || [];
                 self.folders = doc.data().folders || [];
+                if (openId && self.notes.some(function (n) { return n.id === openId; })) self._openModal(openId);
                 try {
                     localStorage.setItem('flowhub_notes_backup_' + user.uid, JSON.stringify({
                         items: self.notes,
@@ -4888,6 +5194,7 @@
         var reloadBtn = document.getElementById('btn-app-reload');
         if (reloadBtn) {
             reloadBtn.addEventListener('click', function () {
+                if (window.__noteApp && !window.__noteApp._flushDraft()) return;
                 reloadBtn.classList.add('spinning');
                 setTimeout(function () {
                     window.location.reload();
@@ -4938,7 +5245,8 @@
             openReminder: function (id) { window.__todoApp.openDateModal(id); },
             openNote: function (text) {
                 var notes = window.__noteApp;
-                notes._openModal(null);
+                document.getElementById('tab-notes').click();
+                if (notes._openModal(null) === false) return;
                 if (text) {
                     notes.contentEditor.replaceChildren();
                     text.split('\n').forEach(function (line) {
