@@ -3,7 +3,7 @@
     const C=root.ActivityCore;
     const $=id=>document.getElementById(id);
     const kinds={check:'Thói quen',repeat:'Việc lặp lại',minutes:'Phút tập trung',amount:'Số lượng',avoid:'Cần tránh'};
-    const schedules={daily:'Hằng ngày',days:'Chọn thứ',interval:'Cách N ngày',week:'X ngày mỗi tuần',month:'X ngày mỗi tháng'};
+    const schedules={daily:'Hằng ngày',weekly:'Hằng tuần · cùng thứ',monthly:'Hằng tháng · cùng ngày',days:'Chọn thứ',interval:'Cách N ngày',week:'X ngày mỗi tuần',month:'X ngày mỗi tháng'};
     const format=day=>day.split('-').reverse().join('/');
     const pct=n=>n==null?'—':n+'%';
     function node(tag,cls,...children) {
@@ -185,15 +185,15 @@
                 button(s.workspace?'Sao lưu To-do, Focus và Freedom':'Sao lưu To-do và Focus',()=>this.run(()=>s.exportData(true))),
                 muted('Tệp JSON lưu trên máy, gồm cả lịch sử cá nhân. Giữ tệp ở nơi riêng tư.')),()=>this.library(archived));
         }
-        edit(template,name='') {
+        edit(template,name='',preset={}) {
             const now=C.dayKey();
             const prev=template?.versions.at(-1);
             const title=input('text',prev?.title||name);
             title.maxLength=160;
             title.required=true;
             title.placeholder='Ví dụ: Đọc sách';
-            const kind=select(kinds,prev?.kind||'check');
-            const schedule=select(schedules,prev?.schedule||'daily');
+            const kind=select(kinds,prev?.kind||preset.kind||'check');
+            const schedule=select(schedules,prev?.schedule||preset.schedule||'daily');
             const every=input('number',prev?.every||2,1,365);
             const count=label('Số ngày',every);
             const goal=input('number',prev?.target||1,.001,1000000);
@@ -210,10 +210,27 @@
                 return [d,check];
             });
             const earliest=prev ? C.nextPeriod(C.version(template,now)||prev,now):now;
-            const start=input('date',prev?.from>now?prev.from:earliest,earliest);
+            const start=input('date',prev?.from>now?prev.from:preset.from||earliest,earliest);
             start.required=true;
-            const reminder=input('time',prev?.reminder||'');
+            const reminder=input('time',prev?.reminder||preset.reminder||'');
+            const until=input('date',prev?.until||'');
+            const time=input('time',prev?.time||preset.time||'');
+            const finish=input('time',prev?.finish||preset.finish||'');
+            const desc=node('textarea');
+            desc.value=prev?.description||preset.description||'';
+            const repeatFields=box(row(label('Từ giờ',time),label('Đến giờ',finish)),
+                label('Lặp đến ngày (để trống nếu không giới hạn)',until),label('Mô tả',desc));
+            const hint=muted('');
+            const originalStart=start.value;
+            const anchor=()=>prev && start.value===originalStart && prev.schedule===schedule.value && ['weekly','monthly'].includes(schedule.value) ?
+                prev.anchor || prev.from : start.value;
             const update=()=>{
+                repeatFields.hidden=kind.value!=='repeat';
+                until.min=start.value;
+                const base=anchor();
+                hint.textContent=!base?'':schedule.value==='weekly'?
+                    'Mỗi '+['Chủ nhật','thứ Hai','thứ Ba','thứ Tư','thứ Năm','thứ Sáu','thứ Bảy'][C.weekday(base)]:
+                    schedule.value==='monthly'?'Ngày '+Number(base.slice(8))+' mỗi tháng. Tháng ngắn dùng ngày cuối tháng.':'';
                 target.hidden=!['amount','minutes'].includes(kind.value);
                 unitLabel.hidden=kind.value!=='amount';
                 week.hidden=schedule.value!=='days';
@@ -222,15 +239,23 @@
                 count.firstChild.textContent=schedule.value==='interval'?'Cách bao nhiêu ngày':'Số ngày mỗi kỳ';
                 if(kind.value==='minutes' && goal.value==='1') goal.value='25';
             };
-            kind.onchange=schedule.onchange=update;
+            start.onchange=kind.onchange=schedule.onchange=update;
             update();
             const save=button('Lưu',()=>{
                 if(!title.reportValidity() || !start.reportValidity() || (!count.hidden&&!every.reportValidity()) ||
                     (!target.hidden&&!goal.reportValidity())) return;
                 const days=checks.filter(([,c])=>c.checked).map(([d])=>d);
-                const rule={from:start.value,anchor:start.value,title:title.value.trim(),kind:kind.value,schedule:schedule.value,
+                const rule={from:start.value,anchor:anchor(),title:title.value.trim(),kind:kind.value,schedule:schedule.value,
                     days,every:count.hidden?1:Number(every.value),target:target.hidden?1:Number(goal.value),
                     unit:kind.value==='minutes'?'phút':kind.value==='amount'?unit.value.trim():'lần',reminder:reminder.value,archived:false};
+                if(rule.kind==='repeat') {
+                    if(!until.reportValidity()) return;
+                    if(finish.value && (!time.value || finish.value<=time.value)) {
+                        this.warning.textContent='Chọn giờ bắt đầu và giờ kết thúc muộn hơn.';return;
+                    }
+                    Object.assign(rule,{until:until.value,time:time.value,finish:finish.value,
+                        description:desc.value,topicId:prev?.topicId||preset.topicId||''});
+                }
                 if(!rule.title || !rule.unit || !rule.every || !rule.target || (!week.hidden&&!days.length)) {
                     this.warning.textContent='Nhập đủ tên, chỉ tiêu và lịch thực hiện.';return;
                 }
@@ -241,7 +266,7 @@
                 });
             },'act-primary');
             this.show(prev?'Chỉnh sửa lịch':'Tạo thói quen hoặc việc lặp',box(label('Tên',title),row(label('Loại',kind),label('Tần suất',schedule)),
-                target,week,count,row(label(prev?'Áp dụng từ kỳ sau':'Bắt đầu',start),label('Nhắc khi mở ứng dụng',reminder)),
+                target,week,count,row(label(prev?'Áp dụng từ kỳ sau':'Bắt đầu',start),label('Nhắc khi mở ứng dụng',reminder)),hint,repeatFields,
                 muted('Giờ Việt Nam · Lịch đã qua được giữ nguyên.'),row(button('Quay lại',()=>this.library()),save)));
             title.focus();
         }
@@ -284,6 +309,8 @@
             if(t.versions[0].from<C.shift(now,-399)) body.append(muted('Thống kê trong 400 ngày gần nhất.'));
             const future=t.versions.at(-1);
             if(future.from>now) body.append(muted('Từ '+format(future.from)+' · '+(future.archived?'Lưu trữ':future.title+' · '+schedules[future.schedule])));
+            if(rule.description) body.append(muted(rule.description));
+            if(rule.until) body.append(muted('Đến hết '+format(rule.until)));
             if(C.scheduled(state.rule,day)) {
                 const progress=node('progress');
                 progress.max=1;progress.value=state.ratio;
@@ -389,7 +416,7 @@
             tick.setAttribute('aria-pressed',String(state.done));
             const status=state.failed?'Đã tái phạm':state.rest?'Nghỉ':state.due?state.amount+'/'+state.goal+' '+rule.unit:'Ngoài lịch';
             const name=button('',()=>this.detail(activity.id,day),'act-title');
-            name.append(node('strong','',t.text),muted([kinds[rule.kind],status,link?.label].filter(Boolean).join(' · ')));
+            name.append(node('strong','',t.text),muted([rule.kind==='repeat'?schedules[rule.schedule]:kinds[rule.kind],rule.time,status,link?.label].filter(Boolean).join(' · ')));
             const item=node('div','act-entry',tick,name);
             if(rule.kind==='minutes' && state.due && !state.done) item.append(button('Tập trung',()=>this.begin('habit_'+activity.id)));
             return item;

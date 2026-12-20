@@ -16,7 +16,12 @@
         return shift(day,1);
     }
     function scheduled(rule,day) {
-        if (!rule || rule.archived || day < rule.from) return false;
+        if (!rule || rule.archived || day < rule.from || (rule.until && day>rule.until)) return false;
+        if (rule.schedule === 'weekly') return weekday(day)===weekday((rule.anchor || rule.from));
+        if (rule.schedule === 'monthly') {
+            const last = date(month(shift(month(day),32))).getTime()-86400000;
+            return Number(day.slice(8))===Math.min(Number((rule.anchor || rule.from).slice(8)),new Date(last).getUTCDate());
+        }
         if (rule.schedule === 'days') return rule.days.includes(weekday(day));
         if (rule.schedule === 'interval') return ((date(day)-date(rule.anchor))/86400000) % rule.every === 0;
         return true;

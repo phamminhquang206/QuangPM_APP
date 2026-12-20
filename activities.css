@@ -1,4 +1,6 @@
 /* Shared activity controls use the current FlowHub theme, including native dialogs. */
+.act-stack[hidden] {display:none}
+#activities-dialog textarea {min-height:60px;color:inherit;background:var(--surface-strong);border:1px solid var(--glass-border);font:inherit;padding:8px;border-radius:9px}
 #activities-dialog {
     width:min(580px,calc(100vw - 24px)); max-height:90dvh; margin:auto;
     color:var(--text-primary); background:var(--bg-secondary); border:1px solid var(--glass-border);

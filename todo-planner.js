@@ -59,7 +59,7 @@
         const time = t => {
             if (slots.has(key(t))) return scheduled(t);
             if (t.calendarBlock && t.startDate?.startsWith(date+'T')) return t.startDate.slice(11,16);
-            if (t.activity) return t.rule.reminder;
+            if (t.activity) return t.rule.time || t.rule.reminder;
             for (const value of [t.startDate,t.endDate]) {
                 if (value?.startsWith(date+'T') && !['00:00','23:59'].includes(value.slice(11,16))) return value.slice(11,16);
             }
@@ -73,6 +73,7 @@
                 const span = mins(t.endDate.slice(11,16))-mins(t.startDate.slice(11,16));
                 if (span>0 && span<1439) return span;
             }
+            if (t.rule?.time && t.rule.finish) return mins(t.rule.finish)-mins(t.rule.time);
             return t.rule?.kind==='minutes' ? Math.min(1440,t.rule.target) : 30;
         };
         const write = (t,value,span) => {
@@ -485,6 +486,12 @@
             const topic = select(el('select',''),[inbox,...this.topics],defaults.topicId || '');
             const repeat = $('tp-interval').cloneNode(true);
             repeat.removeAttribute('id');
+            if(window.__activities) {
+                repeat.options[1].text='Tạo nhiều bản · mỗi ngày';
+                repeat.options[2].text='Tạo nhiều bản · mỗi tuần';
+                repeat.options[1].before(new Option('Hằng ngày','daily'),new Option('Hằng tuần','weekly'),new Option('Hằng tháng','monthly'));
+            }
+            const recurring = () => ['daily','weekly','monthly'].includes(repeat.value);
             repeat.value = '0';
             const count = input('number','Số lần','2');
             count.min = 2;
@@ -498,7 +505,12 @@
                 const timed = !!(start.value || end.value);
                 date.required = timed || repeat.value !== '0' || !!lead.value;
                 start.required = end.required = timed;
-                series.hidden = count.disabled = repeat.value === '0';
+                series.hidden = count.disabled = repeat.value === '0' || recurring();
+                submit.textContent=recurring()?'Chọn lịch lặp':'Lưu';
+                more.hidden=lead.disabled=recurring();
+                lead.parentElement.hidden=recurring();
+                date.min=recurring()?window.ActivityCore.dayKey():'';
+                if (recurring() && !date.value) date.value=date.min;
                 count.required = !series.hidden;
                 const minutes = end.value && start.value ? mins(end.value)-mins(start.value) : 0;
                 end.setCustomValidity(timed && end.value && minutes<=0 ? 'Giờ kết thúc phải sau giờ bắt đầu.' : '');
@@ -518,6 +530,11 @@
                 if (!detailed && !form.reportValidity()) return;
                 if (detailed && ![date,start,end,count].every(n=>n.reportValidity())) return;
                 const timed = !!start.value;
+                if (recurring()) {
+                    dialog.close();
+                    return window.__activities.edit(null,title.value.trim(),{kind:'repeat',schedule:repeat.value,
+                        from:date.value,time:start.value,finish:end.value,description:description.value,topicId:topic.value});
+                }
                 const data = {...defaults,text:title.value.trim(),topicId:topic.value,description:description.value,
                     startDate:timed ? date.value+'T'+start.value : '',
                     endDate:timed ? date.value+'T'+end.value : date.value};
