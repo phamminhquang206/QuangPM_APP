@@ -19,7 +19,7 @@ function open(value,uid) {
     return Buffer.concat([cipher.update(buf.subarray(12,-16)),cipher.final()]).toString();
 }
 async function request(url,options={}) {
-    const res=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});
+    const res=await fetch(url,{...options,redirect:'manual',signal:AbortSignal.timeout(10000)});
     const json=await res.json().catch(()=>({}));
     if(!res.ok) throw Object.assign(new Error('provider'),{status:res.status,code:
         json.error==='invalid_grant'||[401,403].includes(res.status)?'reauth':'provider'});
@@ -45,17 +45,17 @@ async function exchange(code,pending) {
     check(info.sub && info.email && info.email_verified,'scope');
     return {readOnly:!!pending.readOnly && readScopes.every(s=>result.scope.split(' ').includes(s)),sub:info.sub,email:info.email,secret:seal(result.refresh_token,pending.uid)};
 }
-async function provider(uid,account,guard,reserve) {
-    const refresh_token=open(account.secret,uid);
+async function provider(uid,account,guard,reserve,sessionToken) {
+    const refresh_token=sessionToken ? null : open(account.secret,uid);
     const refresh=async()=> (await token({refresh_token,grant_type:'refresh_token'})).access_token;
-    let access=await refresh();
+    let access=sessionToken || await refresh();
     async function call(path,method='GET',body,etag) {
         if(method!=='GET') await guard();
         const run=()=>request('https://www.googleapis.com/calendar/v3/calendars'+path,{
             method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},
             body:body?JSON.stringify(body):undefined});
         try {return await run();}
-        catch(e) { if(e.status!==401) throw e; access=await refresh();return run(); }
+        catch(e) { if(e.status!==401 || sessionToken) throw e; access=await refresh();return run(); }
     }
     if(!account.calendarId) {
         // A lost response must be reconciled manually, never create a second calendar on retry.
@@ -94,10 +94,10 @@ async function revoke(uid,secret) {
         body:new URLSearchParams({token:open(secret,uid)})});
 }
 // Optional personal calendars are range-limited and never go through the write adapter.
-async function overlay(uid,a,{source,first,last,action}) {
+async function overlay(uid,a,{source,first,last,action},sessionToken) {
     check(a.calendarId && (!source || (a.readOnly && typeof source==='string' &&
         source!==a.calendarId && source!=='.' && source!=='..')),'scope');
-    const {access_token}=await token({refresh_token:open(a.secret,uid),grant_type:'refresh_token'});
+    const access_token=sessionToken || (await token({refresh_token:open(a.secret,uid),grant_type:'refresh_token'})).access_token;
     const headers={Authorization:'Bearer '+access_token};
     const base='https://www.googleapis.com/calendar/v3/';
     if(action==='sources') {

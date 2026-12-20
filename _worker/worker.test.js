@@ -5,6 +5,29 @@ import { DatabaseSync } from 'node:sqlite';
 import { createECDH, randomBytes } from 'node:crypto';
 import worker, { tick, due, reminders } from './worker.js';
 
+import {readTodos} from './firestore.js';
+
+test('Calendar writes only the owner’s items at the original revision, preserving raw legacy fields',async t=>{
+    const fields={id:{stringValue:'abc'},text:{stringValue:'Initial'},custom:{integerValue:'9223372036854775806'},
+        reminder:{mapValue:{fields:{datetime:{stringValue:'2028-01-01T12:00'},stage:{integerValue:'1'},history:{arrayValue:{values:[{stringValue:'past'}]}}}}},
+        subtasks:{arrayValue:{values:[{mapValue:{fields:{text:{stringValue:'step'}}}}]}}};
+    const items={arrayValue:{values:[{mapValue:{fields}},{mapValue:{fields:{old:{timestampValue:'2020-01-01T00:00:00Z'}}}}]}};
+    const updateTime='2028-01-01T02:30:00.123456Z';
+    t.mock.method(globalThis,'fetch',async (url,options)=>{
+        const req=new URL(url);
+        assert.equal(req.pathname,'/v1/projects/demo/databases/(default)/documents/users/user/data/todos');
+        assert.equal(options.headers.authorization,'Bearer current');
+        if(options.method!=='PATCH') return Response.json({fields:{items},updateTime});
+        assert.equal(req.searchParams.get('currentDocument.updateTime'),updateTime);
+        assert.equal(req.searchParams.get('updateMask.fieldPaths'),'items');
+        const expected=structuredClone(items);
+        expected.arrayValue.values[0].mapValue.fields.text.stringValue='Revised';
+        assert.deepEqual(JSON.parse(options.body),{fields:{items:expected}});
+        return Response.json({},{status:409});
+    });
+    const store=await readTodos({FIREBASE_PROJECT:'demo'},'user','Bearer current');
+    await assert.rejects(store.save(new Map([[0,{...store.items[0],text:'Revised'}]])),/stale/);
+});
 function database() {
     const db = new DatabaseSync(':memory:');
     db.exec(readFileSync(new URL('schema.sql',import.meta.url),'utf8'));

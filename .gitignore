@@ -20,9 +20,12 @@ Thumbs.db
 /_calendar/.secret*
 /_calendar/*credentials*.json
 
+/firepit-log.txt
+/firebase-debug.log
 # Local Cloudflare configuration and credentials
 /_worker/node_modules/
 /_worker/.wrangler/
+/_worker/build/
 /_worker/.dev.vars*
 /_worker/wrangler.jsonc
 /_worker/.env*

@@ -1,6 +1,6 @@
 # Dịch vụ lịch thử nghiệm
 
-Bản web mặc định để trống `FLOWHUB_CALENDAR_URL`. Khi chưa cấu hình, trình duyệt không gọi dịch vụ và tiếp tục nhắc việc như trước. Thư mục này chỉ dành cho máy chủ. Không chép vào gói web. Không cấu hình khóa thật trong mã nguồn.
+**Phương án dự phòng** — Bản đang dùng chạy trên [Cloudflare Worker](../_worker/README.md). Worker dùng chung `sync.js` và `google.js` trong thư mục này. Hướng dẫn Firebase Functions bên dưới dành cho một triển khai độc lập. Không bật hai dịch vụ cùng lúc cho cùng tài khoản.
 
 ## Triển khai thử riêng
 

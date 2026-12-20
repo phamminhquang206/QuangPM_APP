@@ -1,6 +1,7 @@
 {
   "name": "flowhub-reminders",
   "main": "worker.js",
+  "compatibility_flags": ["nodejs_compat"],
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "triggers": { "crons": ["* * * * *"] },
@@ -10,6 +11,9 @@
     "database_id": "REPLACE_DATABASE_ID"
   }],
   "vars": {
+    "CALENDAR_SESSION": "1",
+    "CALENDAR_REDIRECT": "https://flowhub-reminders.market-e57f35bd.workers.dev/calendar/callback",
+    "CALENDAR_ORIGINS": "http://localhost:5190",
     "APP_ORIGIN": "https://phamminhquang206.github.io",
     "FIREBASE_PROJECT": "qpm-productivity",
     "ALLOWED_UIDS": "REPLACE_FIREBASE_UID",

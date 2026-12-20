@@ -1,12 +1,14 @@
 # FlowHub — Lịch tuần, tháng, Gantt và Google Calendar
 
-**Trạng thái** — Đã bắt đầu triển khai theo từng đợt trên nền `88e5baf`. Các mục dưới đây là tiêu chí bàn giao. Chưa cấp quyền Google, triển khai dịch vụ, sao lưu hay thay đổi dữ liệu thật. Bổ sung cho [kế hoạch To-do và Freedom](Plan-Todo-Freedom.md).
+**Trạng thái hiện tại** — Dịch vụ lịch đã chuyển sang [Cloudflare Worker và D1](./_worker/README.md) dùng chung với Web Push. Google Calendar API đã bật. Không cần nâng Firebase lên Blaze. Bản web local dùng tài khoản thật tại `http://localhost:5190/#calendar`. Các cổng 5181–5183 vẫn dùng dữ liệu giả. Không tự đồng bộ việc cũ. Chưa xác minh kết nối với tài khoản Google cá nhân hoặc phát hành bản web lên GitHub Pages.
+
+**Phạm vi đồng bộ** — Chế độ hiện tại dùng phiên đăng nhập Google của Firebase. Khi tải lại hoặc hết phiên, người dùng cần cấp lại quyền. Google giữ lịch và nhắc đã đặt, còn thay đổi chỉ được đối chiếu khi có phiên hoạt động. Các phần Firebase Functions bên dưới là phương án ban đầu, không được triển khai.
 
 ### Phạm vi đang chạy local
 
 - Tất cả → Dòng thời gian có Tuần, Tháng và Gantt. Có thể chọn ngày hoặc kéo khoảng giờ trong tuần để mở biểu mẫu. Việc chưa có ngày nằm trong khay riêng. Trên màn hình nhỏ, chọn số ngày để xem chi tiết.
 - Tạo nhanh → Lặp lại → Hằng ngày, Hằng tuần hoặc Hằng tháng → Chọn lịch lặp → Lưu. Mẫu dùng giờ Việt Nam, có thể đặt ngày kết thúc. Từng kỳ có trạng thái riêng trong Hôm nay và lịch Tuần/Tháng. Gantt vẫn dùng các To-do độc lập.
-- Đã viết dịch vụ Firebase, luồng OAuth, đối chiếu hai chiều, chọn kênh nhắc, cập nhật Worker và xem lịch khác khi cấp thêm quyền. Xem [hướng dẫn và giới hạn bản thử](_calendar/README.md). Bản web mặc định để trống URL dịch vụ. Đã thử với Firestore Emulator, Google giả lập và Worker thử. Chưa triển khai lên cloud, xác minh OAuth hay kiểm tra thông báo trên thiết bị với tài khoản Google thật.
+- Worker xử lý kết nối, đối chiếu hai chiều, chọn kênh nhắc và xem lịch khác khi cấp thêm quyền. Đã thử với Firestore Emulator, Google giả lập và Miniflare. Phiên bản Worker thật đã được kiểm tra endpoint và cấu hình. Chưa gửi nhắc thử đến thiết bị thật.
 - Bản thử chỉ xuất từng việc được chọn. Chưa xuất theo khoảng hoặc tự động, chưa chia sẻ mô tả. Dùng múi giờ Việt Nam. Cấu trúc bản ghi bên dưới là thiết kế mở rộng. Bản thử gộp trạng thái và liên kết vào một tài liệu riêng mỗi UID.
 
 ## 1. Quyết định sản phẩm

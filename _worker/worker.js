@@ -1,3 +1,5 @@
+import {calendarRequest,calendarTick,calendarMasks,suppressed} from './calendar.js';
+import {readTask} from './firestore.js';
 import { buildPushPayload } from '@block65/webcrypto-web-push';
 
 const minute = 60000;
@@ -12,9 +14,10 @@ function timestamp(value, end = false) {
 }
 
 // Only keep the fields needed for notifications. Never persist Firebase tokens.
-export function reminders(doc) {
+export function reminders(doc,links=[]) {
     const result = [];
     for (const item of doc.fields?.items?.arrayValue?.values || []) {
+        if(links.length && suppressed(links,readTask(item))) continue;
         const t = item.mapValue?.fields;
         const r = t?.reminder?.mapValue?.fields;
         if (!r?.enabled?.booleanValue || t.completed?.booleanValue || r.completed?.booleanValue || r.dismissed?.booleanValue) continue;
@@ -163,13 +166,14 @@ async function api(request, env) {
     if (!res.ok && res.status !== 404) throw 502;
     const doc = res.ok ? await res.json() : {};
     const revision = (doc.updateTime || new Date().toISOString()).replace(/(?:\.(\d+))?Z$/, (_,f='') => '.'+f.padEnd(9,'0')+'Z');
+    const links=await calendarMasks(env,uid).catch(()=>[]);
     const statements = [];
     if (path === '/enable') {
         statements.push(env.DB.prepare('INSERT INTO devices(endpoint,uid,subscription,cursor_ms) VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET subscription=excluded.subscription, uid=excluded.uid, cursor_ms=CASE WHEN uid=excluded.uid THEN cursor_ms ELSE excluded.cursor_ms END')
             .bind(sub.endpoint,uid,JSON.stringify(sub),Date.now()));
     }
     statements.push(env.DB.prepare('INSERT INTO schedules VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET revision=excluded.revision,tasks=excluded.tasks WHERE excluded.revision>revision')
-        .bind(uid,revision,JSON.stringify(reminders(doc))));
+        .bind(uid,revision,JSON.stringify(reminders(doc,links))));
     await env.DB.batch(statements);
     return { active:true };
 }
@@ -193,12 +197,26 @@ export async function calendarSchedule(request,env) {
     return {active:true};
 }
 
+async function refreshDeviceSchedule(env,uid,a,doc) {
+    if(!allowed(env,uid) || !doc.updateTime) return;
+    const revision=doc.updateTime.replace(/(?:\.(\d+))?Z$/,(_,f='')=>'.'+f.padEnd(9,'0')+'Z');
+    const tasks=reminders(doc,a.active?a.links:[]);
+    await env.DB.prepare('INSERT INTO schedules SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM devices WHERE uid=?) ON CONFLICT(uid) DO UPDATE SET revision=excluded.revision,tasks=excluded.tasks WHERE excluded.revision>=revision')
+        .bind(uid,revision,JSON.stringify(tasks),uid).run();
+}
 export default {
-    scheduled(controller, env) { return tick(env); },
+    async scheduled(controller, env) {
+        await tick(env);
+        await calendarTick(env);
+    },
     async fetch(request,env) {
-        if(new URL(request.url).pathname==='/calendar') {
-            try { return Response.json(await calendarSchedule(request,env)); }
-            catch(error) { return new Response(null,{status:Number.isInteger(error)?error:500}); }
+        const path=new URL(request.url).pathname;
+        if(path==='/calendar'||path==='/calendar/callback') {
+            if(path==='/calendar' && env.CALENDAR_PUSH_SECRET && !request.headers.get('Origin')) {
+                try { return Response.json(await calendarSchedule(request,env)); }
+                catch(error) { return new Response(null,{status:Number.isInteger(error)?error:500}); }
+            }
+            return calendarRequest(request,env,(uid,a,doc)=>refreshDeviceSchedule(env,uid,a,doc));
         }
         if (request.headers.get('Origin') !== env.APP_ORIGIN) return new Response(null,{status:403});
         const headers = { 'Access-Control-Allow-Origin':env.APP_ORIGIN, 'Access-Control-Allow-Headers':'Authorization, Content-Type',

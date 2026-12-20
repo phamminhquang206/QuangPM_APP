@@ -1,5 +1,13 @@
 # Nhắc Todo qua Cloudflare Workers Free và D1
 
+## Google Calendar trên cùng Worker
+
+- Dùng D1 hiện có và chỉ thêm các bảng trong `calendar.sql`. Chạy `npm ci` cả ở `_worker` và `_calendar` trước khi dựng Worker vì các hàm đối chiếu và gọi Google dùng chung. Bật `nodejs_compat`. Với Worker đã hoạt động, giữ nguyên các biến Web Push, secret và liên kết D1. Không chạy lại bước tạo VAPID.
+- Đặt `CALENDAR_SESSION=1` và bật Google Calendar API trong dự án Firebase. Trình duyệt dùng GoogleAuthProvider qua reauthenticateWithPopup. Chỉ dùng access token trong bộ nhớ phiên, không ghi vào D1 hoặc localStorage. Worker đối chiếu Google sub với nhà cung cấp của Firebase UID, dùng chính Firebase ID token của yêu cầu cho Firestore và giới hạn đường dẫn vào tài liệu To-do của UID đó. Không dùng tài khoản dịch vụ. Danh sách ALLOWED_UIDS chỉ giới hạn Web Push.
+- Duyệt Cài đặt → Google Calendar hoặc `/#calendar`. Người dùng chọn việc và xác nhận trước khi xuất. Chế độ theo phiên đồng bộ khi trang mở và phiên còn hiệu lực. Khi tải lại, kết nối lại cùng tài khoản. Các sự kiện đã xuất cùng thông báo đã đặt trên Google vẫn tồn tại khi đóng FlowHub. Hạn chế dời giờ trên Google khi ứng dụng đang đóng nếu dùng cả hai kênh, vì lịch Web Push có thể chưa cập nhật.
+- Tùy chọn OAuth ngoại tuyến cần thêm secret Worker `CALENDAR_CLIENT_ID`, `CALENDAR_CLIENT_SECRET`, `CALENDAR_KEY` (32 byte ngẫu nhiên mã hóa Base64) và biến `CALENDAR_REDIRECT` trùng chính xác URL Worker thêm /calendar/callback. Khi chuyển từ chế độ phiên, cần kết nối lại để nhận refresh token. Cron lấy thay đổi về D1 cho tài khoản đã cấp quyền ngoại tuyến. Việc ghi Firestore diễn ra ở yêu cầu đồng bộ có xác thực tiếp theo. Không ghi đè phiên bản Firestore mới hơn khi có sửa đồng thời.
+- Chỉ thêm origin web tin cậy vào `CALENDAR_ORIGINS` và `calendar-config.js`. Không để khóa trong file web. Khi cài mới, chạy `npx wrangler d1 execute flowhub-reminders --remote --file=calendar.sql` trước khi triển khai. Kiểm thử bằng `npm test` và `npx wrangler deploy --dry-run -c wrangler.example.jsonc`.
+
 ## Cài lần đầu trên Mac
 
 1. Vào [Cloudflare Dashboard](https://dash.cloudflare.com/), chọn tài khoản Workers Free. Trong Workers & Pages, tạo tên miền con workers.dev nếu tài khoản chưa có. Không cần mua domain hoặc bật Workers Paid.

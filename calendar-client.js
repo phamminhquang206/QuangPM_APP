@@ -32,7 +32,7 @@
         const token=await s.user.getIdToken();
         if(current!==s) throw Error('stale');
         const response=await fetch(endpoint,{method:'POST',cache:'no-store',redirect:'error',
-            headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            headers:{Authorization:'Bearer '+token,...(s.access?{'X-Calendar-Session':s.access}:{}),'Content-Type':'application/json'},
             body:JSON.stringify({action,generation:s.data.generation,...fields}),signal:AbortSignal.timeout(145000)});
         const json=await response.json();
         if(!response.ok) throw Error(json.errorCode);
@@ -40,7 +40,7 @@
     }
     function range(s,first,last) {
         const key=[s.data.generation,s.source,first,last].join('|');
-        if(s.range===key || s.data.paused || !s.data.connected || !s.data.generation || s.data.error==='reauth') return;
+        if((s.data.sessionOnly && !s.access) || s.range===key || s.data.paused || !s.data.connected || !s.data.generation || s.data.error==='reauth') return;
         s.range=key;s.period={first,last};
         s.overlay=[];
         const sources=s.source?['',s.source]:[''];
@@ -57,6 +57,7 @@
         if(data.paused || !data.connected || data.generation!==s.data.generation) {
             s.range=null;s.overlay=[];s.sources=null;s.source='';
         }
+        if(!data.connected) s.access=null;
         s.data=data;s.updated=Date.now();
         if(s.period && data.connected) {
             s.range=null;
@@ -82,6 +83,9 @@
             const result=await call(s,action,fields);
             if(s!==current) return;
             if(action==='sources') s.sources=result.sources;
+            else if(action==='connect' && result.interactive) {
+                s.login={email:result.email,readOnly:fields.readOnly};
+            }
             else if(action==='connect') {
                 const target=new URL(result.url);
                 if(target.origin!=='https://accounts.google.com') throw Error('provider');
@@ -99,6 +103,7 @@
             if(s!==current) return;
             message=messages[e.message]||'Chưa đồng bộ được. Kiểm tra kết nối và thử lại.';
             if(action==='connect') s.popup?.close();
+            if(e.message==='reauth' || action==='connect') s.access=null;
             if(action==='confirm' || (action==='verify' && e.message==='stale')) s.login=null;
             if(action==='status' && s.data.connected) {
                 s.updated=0;
@@ -120,16 +125,36 @@
         }
         if(!dialog.open) dialog.showModal();
         if(s.busy) return;
-        const connectButton=(label,readOnly=false)=>button(label,()=>{
+        const connectButton=(label,readOnly=false)=>button(label,async()=>{
+            if(data.sessionOnly) {
+                if(!s.user.providerData?.some(p=>p.providerId==='google.com'))
+                    return show(s,'Để dùng kết nối theo phiên, cần tài khoản FlowHub đã liên kết đăng nhập Google.');
+                const provider=new root.firebase.auth.GoogleAuthProvider();
+                provider.setCustomParameters({prompt:'consent',login_hint:s.user.email});
+                provider.addScope('https://www.googleapis.com/auth/calendar.app.created');
+                if(readOnly) for(const suffix of ['calendar.calendarlist.readonly','calendar.events.readonly'])
+                    provider.addScope('https://www.googleapis.com/auth/'+suffix);
+                try {
+                    const auth=await s.user.reauthenticateWithPopup(provider);
+                    if(current!==s || !dialog.open) return;
+                    if(!auth.credential?.accessToken) throw Error();
+                    s.access=auth.credential.accessToken;
+                    return run(s,'connect',{readOnly});
+                } catch(e) {
+                    return show(s,e.code==='auth/popup-blocked'?'Hãy cho phép cửa sổ bật lên.':
+                        'Chưa cấp quyền lịch. Hãy chọn đúng tài khoản Google đang đăng nhập FlowHub.');
+                }
+            }
             s.popup=root.open('about:blank','_blank','popup,width=530,height=700');
             if(!s.popup) return show(s,'Cần cho phép cửa sổ bật lên để kết nối.');
             s.popup.opener=null;
             run(s,'connect',{readOnly});
         });
+        if(data.sessionOnly) dialog.append(el('p','Đồng bộ khi mở FlowHub bằng cùng tài khoản Google. Khi phiên hết hạn hoặc tải lại trang, hãy kết nối lại. Google vẫn giữ các nhắc đã đồng bộ.'));
         const connect=connectButton('Kết nối Google',!!data.readOnly);
         if(s.login) {
             dialog.append(el('p',s.login.email?'Dùng '+s.login.email+' cho lịch riêng FlowHub, giờ Việt Nam. Chỉ xuất việc bạn chọn.':'Hoàn tất đăng nhập ở cửa sổ Google.'));
-            row(button('Hủy',()=>{s.login=null;show(s);}),s.login.email?
+            row(button('Hủy',()=>{s.login=null;s.access=null;show(s);}),s.login.email?
                 button('Xác nhận kết nối',()=>run(s,'confirm',s.login)):button('Kiểm tra cấp quyền',()=>run(s,'verify',s.login)));
             return;
         }
@@ -138,7 +163,9 @@
             row(connect,button('Kiểm tra kết nối',()=>run(s,'status')));
             return;
         }
-        if(data.paused) {
+        if(data.sessionOnly && !s.access) {
+            row(el('strong',data.email),connect);
+        } else if(data.paused) {
             row(el('strong',data.email),button('Tiếp tục đồng bộ',()=>run(s,'resume')));
             dialog.append(el('p','Đang tạm dừng. Lịch Google giữ các thông báo đã đặt. FlowHub có thể nhắc trùng.'));
         } else {
@@ -214,9 +241,15 @@
         }
         const revoke=el('input');revoke.type='checkbox';
         const label=el('label',' Thu hồi quyền Google');label.prepend(revoke);
-        row(label,button('Ngắt kết nối',()=>{
+        row(data.sessionOnly?'':label,button('Ngắt kết nối',()=>{
             if(confirm('Giữ việc, lịch sử và sự kiện. FlowHub sẽ nhắc lại theo cài đặt cũ. Nhắc còn trên Google có thể trùng.')) run(s,'disconnect',{revoke:revoke.checked});
         }));
+    }
+    let timer;
+    function refresh() {
+        const s=current;
+        if(s?.data.connected && (!s.data.sessionOnly || s.access) && !s.data.paused && !s.busy && !s.login && !s.data.error?.includes('reauth'))
+            run(s,'auto',{},true);
     }
     open.onclick=()=>{if(current) {show(current);if(!current.busy && !current.login) run(current,'status');}};
     root.__calendar={
@@ -225,7 +258,16 @@
             current=null;open.hidden=!user;
             if(!user) return;
             const s=current={user,todo,key:'flowhub_calendar_connected:'+user.uid,data:{}};
+            if(location.hash==='#calendar') {
+                history.replaceState(null,'',location.pathname+location.search);
+                queueMicrotask(()=>{if(current===s) open.click();});
+                return;
+            }
             try { if(localStorage.getItem(s.key)) run(s,'status',{},true); } catch {}
+        },
+        changed() {
+            clearTimeout(timer);
+            if(current?.data.connected) timer=setTimeout(refresh,1000);
         },
         muted(t) {
             const s=current;
@@ -239,6 +281,6 @@
         },
         show(){show(current);}
     };
-    setInterval(()=>{if(current?.data.connected && !dialog.open && !document.hidden) run(current,'status',{},true);},60000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden && current?.data.connected) run(current,'status',{},true);});
+    setInterval(()=>{if(!dialog.open && !document.hidden) refresh();},60000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh();});
 })(window);

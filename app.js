@@ -2249,7 +2249,10 @@
             .then(saved => {
                 if (owner !== currentUser || this.taskSync!==sync) return false;
                 window.__activities?.tasksSaved(saved.items,changed);
-                if (!automaticStage) window.todoPush?.sync();
+                if (!automaticStage) {
+                    window.todoPush?.sync();
+                    window.__calendar?.changed();
+                }
                 return true;
             })
             .catch(() => false);

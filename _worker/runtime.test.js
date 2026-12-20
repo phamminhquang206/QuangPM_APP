@@ -12,17 +12,29 @@ test('workerd sends test Web Push using D1 and simulated providers', async t => 
         p256dh:createECDH('prime256v1').generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')
     }};
     const origin = 'https://app.example';
-    const {outputFiles} = await build({entryPoints:['worker.js'],format:'esm',bundle:true,write:false});
+    const {outputFiles} = await build({entryPoints:['worker.js'],format:'esm',external:['node:*'],
+        banner:{js:"import { createRequire } from 'node:module'; const require=createRequire('/worker.js');"},bundle:true,write:false});
     const sent = [];
     let redirect = false;
     const mf = new Miniflare(convertV4MiniflareOptions({cf:false,
-        modules:true, script:outputFiles[0].text, compatibilityDate:'2026-06-01',d1Databases:['DB'],
-        bindings:{APP_ORIGIN:origin,ALLOWED_UIDS:'me',FIREBASE_API_KEY:'test',FIREBASE_PROJECT:'test',
+        modules:true, compatibilityFlags:['nodejs_compat'], script:process.env.WORKER_BUNDLE?readFileSync(process.env.WORKER_BUNDLE,'utf8'):outputFiles[0].text, compatibilityDate:'2026-06-01',d1Databases:['DB'],
+        bindings:{CALENDAR_SESSION:'1',APP_ORIGIN:origin,ALLOWED_UIDS:'me',FIREBASE_API_KEY:'test',FIREBASE_PROJECT:'test',
             VAPID_SUBJECT:'mailto:test@example.org',VAPID_PUBLIC:pair.getPublicKey().toString('base64url'),
             VAPID_PRIVATE:Buffer.from(pair.getPrivateKey().toString('hex').padStart(64,'0'),'hex').toString('base64url')},
         outboundService:async req=>{
-            if(req.url.startsWith('https://identitytoolkit.googleapis.com/')) return Response.json({users:[{localId:'me'}]});
-            if(req.url.startsWith('https://firestore.googleapis.com/')) return Response.json({});
+            if(req.url.startsWith('https://identitytoolkit.googleapis.com/')) return Response.json({users:[{localId:'me',providerUserInfo:[{providerId:'google.com',rawId:'google-me'}]}]});
+            if(req.url.startsWith('https://firestore.googleapis.com/')) return Response.json({fields:{items:{arrayValue:{values:[{mapValue:{fields:{
+                id:{stringValue:'existing'},text:{stringValue:'Existing'},startDate:{stringValue:'2028-01-01'},endDate:{stringValue:'2028-01-02'}
+            }}}]}}}});
+            if(req.url.startsWith('https://openidconnect.googleapis.com/')) return Response.json({sub:'google-me',email_verified:true,email:'mock@example.test'});
+            if(req.url.startsWith('https://www.googleapis.com/calendar/v3/calendars')) {
+                assert.equal(req.headers.get('Authorization'),'Bearer ephemeral');
+                const path=new URL(req.url).pathname;
+                if(path.endsWith('/events') && req.method==='POST') return Response.json({...await req.json(),etag:'1'});
+                if(path.endsWith('/events')) return Response.json({items:[],nextSyncToken:'cursor'});
+                if(path.includes('/events/')) return Response.json({},{status:404});
+                return Response.json({id:'dedicated',timeZone:'Asia/Ho_Chi_Minh'});
+            }
             sent.push([req.url,req.headers.get('content-encoding'),(await req.arrayBuffer()).byteLength]);
             if (redirect) return Response.redirect('https://example.org/untrusted',307);
             return new Response(null,{status:201});
@@ -31,6 +43,25 @@ test('workerd sends test Web Push using D1 and simulated providers', async t => 
     t.after(()=>mf.dispose());
     const db=await mf.getD1Database('DB');
     for(const sql of readFileSync('schema.sql','utf8').split(';').filter(x=>x.trim())) await db.prepare(sql).run();
+    for(const sql of readFileSync('calendar.sql','utf8').split(';').filter(x=>x.trim())) await db.prepare(sql).run();
+    const calendar=async body=>{
+        const res=await mf.dispatchFetch('https://worker.example/calendar',{method:'POST',headers:{
+            Origin:origin,Authorization:'Bearer test','Content-Type':'application/json','X-Calendar-Session':'ephemeral'
+        },body:JSON.stringify(body)});
+        const result=await res.json();
+        assert.equal(res.status,200,JSON.stringify(result));
+        return result;
+    };
+    assert.equal((await calendar({action:'status'})).connected,false);
+    const login=await calendar({action:'connect'});
+    const initial=await calendar({action:'confirm',email:login.email});
+    assert.equal(initial.links.length,0);
+    const result=await calendar({action:'export',taskId:'existing',generation:initial.generation,
+        preview:{text:'Existing',range:{start:'2028-01-01',end:'2028-01-02'}}});
+    assert.equal(result.links[0].status,'ok');
+    const row=await db.prepare('SELECT state FROM calendar_accounts').first();
+    assert.ok(!row.state.includes('ephemeral'));
+    assert.equal((await calendar({action:'disconnect',generation:initial.generation})).connected,false);
     const call=path=>mf.dispatchFetch('https://worker.example/'+path,{method:'POST',headers:{Origin:origin,Authorization:'Bearer test'},body:JSON.stringify(sub)});
     assert.equal((await call('enable')).status,200);
     assert.equal((await call('test')).status,200);
