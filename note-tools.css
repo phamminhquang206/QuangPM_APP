@@ -38,6 +38,32 @@ html[data-theme="light"] #notes-section .nt-panel button.nt-danger { color: #be1
 }
 /* The editor has one bottom toolbar. Adapt it to the writing pane, including split view. */
 #notes-section .notion-modal-container { container: note-pane / inline-size; }
+/* Keep scrolling at the pane edge. Size the writing surface independently of the library. */
+#notes-section .notion-modal-body {
+    --note-measure: clamp(780px, 72cqw, 1020px);
+    --note-gutter: clamp(16px, 3.5cqw, 40px);
+    padding-inline: max(var(--note-gutter), (100% - var(--note-measure)) / 2);
+}
+#notes-section .notion-modal-body:has(#note-content-editor table) {
+    --note-measure: clamp(1024px, 82cqw, 1620px);
+}
+/* Long paragraphs in mixed notes should still be easy to follow. */
+#notes-section #note-content-editor > :is(p,ul,ol,blockquote,div):not(:has(table),.notion-table-container) {
+    max-width: min(100%, 1020px);
+}
+@container note-pane (min-width: 1150px) {
+    #notes-section #note-content-editor { font-size: clamp(17px, 1.2cqw, 19px); }
+    #notes-section #note-title-input { font-size: clamp(34px, 2.4cqw, 40px); }
+    #notes-section #note-content-editor .notion-table :is(td,th) {
+        font-size: clamp(14px, 1.05cqw, 16px);
+        padding: 10px 13px;
+    }
+}
+@container note-pane (max-width: 640px) {
+    #notes-section .notion-modal-body { padding-block: 22px 28px; }
+    #notes-section #note-title-input { font-size: clamp(24px, 5cqw, 28px); }
+    #notes-section #note-content-editor .notion-table :is(td,th) { min-width: 68px; padding: 8px 6px; }
+}
 .nt-panel { order:2; flex:none; border-top:1px solid var(--line); }
 #notes-section #notion-toolbar:has(.nt-bar) {
     --slot: calc(100% / 11 - 1px);
@@ -199,7 +225,7 @@ html[data-theme="light"] #notes-section .nt-panel button.nt-danger { color: #be1
 .nt-matrix { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; }
 #notes-section .nt-matrix button { min-height:0; min-width:0; padding:0; aspect-ratio:1; border-radius:6px; border:1px solid var(--line); background:var(--library); }
 #notes-section .nt-matrix button.on { background:var(--tint); border-color:var(--ink); }
-#notes-section .notion-table-container { box-shadow:none; border-radius:10px; overflow:auto; max-height:55dvh; }
+#notes-section .notion-table-container { box-shadow:none; border-radius:10px; overflow:auto; max-height:clamp(55dvh, calc(100dvh - 270px), 78dvh); }
 #notes-section .notion-table-container::before { display:none; }
 #notes-section .notion-table { min-width:100% !important; width:100%; }
 #notes-section .notion-table:has(colgroup) { table-layout:fixed; width:0; }

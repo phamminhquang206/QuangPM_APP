@@ -5013,9 +5013,6 @@ html[data-theme="light"] .notion-editor .notion-todo-checkbox:checked {
     #notes-section.notes-split.active {
         grid-template-columns: clamp(345px, 18vw, 440px) minmax(0, 1fr);
     }
-    #notes-section.notes-split .notion-modal-body {
-        width: min(100%, clamp(790px, 44vw, 1040px));
-    }
     #pomodoro-section .room-layout {
         grid-template-columns: minmax(0, 1fr) clamp(330px, 18vw, 420px);
     }
@@ -5914,8 +5911,8 @@ body:has(#notes-section.active.notes-expanded) { overflow: hidden; }
 #note-sync { font-size: 12px; color: var(--text-secondary); margin-right: 6px; }
 #notes-section .notion-modal-body {
     display: block;
-    width: min(100%, 790px); min-height: 0; max-height: none; margin-inline: auto;
-    padding: clamp(20px, 4vh, 46px) clamp(18px, 4vw, 60px) 36px;
+    width: 100%; min-height: 0; max-height: none;
+    padding: clamp(20px, 4vh, 46px) 32px 36px;
     overflow-y: auto; overscroll-behavior: contain; flex: 1;
 }
 #notes-section #note-title-input {

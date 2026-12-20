@@ -449,7 +449,7 @@ const schedule=[['07:00–07:15','Wake up']];
             document.getElementById('note-add-btn').click(); lib.titleInput.value='Mới';
             lib.gridEl.querySelector('.note-card').click();`);
         assert.equal(await evaluate('noteWrite.items.length'), 3, 'Switching saves a new note once');
-        for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1440,900],[2560,1280],[3840,2160]]) {
+        for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1280,800],[1440,900],[1920,1080],[2560,1280],[3840,2160]]) {
             await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768},sessionId);
             for (const theme of ['light','dark']) {
                 assert.equal(await evaluate(`(async () => {
@@ -466,6 +466,32 @@ const schedule=[['07:00–07:15','Wake up']];
                         lib.toolbar.scrollWidth <= lib.toolbar.clientWidth+1 && lib.editingNoteId === 'b';
                 })()`),true,`Notes editor fits after rotation at ${width}px in ${theme}`);
             }
+            const layout = await evaluate(`(() => {
+                const editor = lib.contentEditor, body = editor.closest('.notion-modal-body');
+                const prose = editor.clientWidth, pane = body.clientWidth;
+                const sample = document.createElement('div');
+                sample.className = 'notion-table-container';
+                sample.innerHTML = '<table class="notion-table">'+
+                    '<tr><td>Device</td><td>Model</td><td>Usage</td><td>Plans</td></tr>'.repeat(50)+'</table>';
+                editor.append(sample);
+                const result = {pane, prose, table:sample.clientWidth, height:sample.clientHeight,
+                    overflow:body.scrollWidth-pane, content:sample.scrollWidth};
+                lib._setNoteModalMode(false);
+                const split = lib.section.classList.contains('notes-split');
+                if (split) lib.expander.click();
+                result.readTable = sample.clientWidth;
+                result.readOverflow = body.scrollWidth-body.clientWidth;
+                sample.remove();
+                result.readText = editor.clientWidth;
+                if (split) lib.expander.click();
+                lib._setNoteModalMode(true);
+                return result;
+            })()`);
+            assert.ok(layout.readOverflow<=1 && layout.readText<=1021 && layout.readTable>=layout.table-1,
+                'Expanded reader keeps prose bounded and makes room for tables at '+width);
+            assert.ok(layout.content<=layout.table+1, 'Four columns fit '+width);
+            assert.ok(layout.overflow <= 1 && layout.prose >= Math.min(layout.pane-50, 640), 'Notes pane fits '+width);
+            if (width>=2560) assert.ok(layout.prose>=950 && layout.table>=1300 && layout.height>height*.65);
         }
         assert.equal(await evaluate(`document.body.classList.contains('modal-open')`), false, 'Split editor does not trap focus');
         await evaluate(`lib.expander.click()`);

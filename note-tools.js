@@ -1046,6 +1046,14 @@
             };
         }
         grips.table=named('Chọn toàn bảng','',()=>selectAxis('table'),'nt-all');
+        // A tap after dragging a row/column may not produce a compatibility click.
+        grips.table.addEventListener('touchend', e => {
+            if (!e.cancelable || e.touches.length || e.changedTouches.length !== 1) return;
+            const point = e.changedTouches[0];
+            if (!grips.table.contains(document.elementFromPoint(point.clientX,point.clientY))) return;
+            e.preventDefault();
+            grips.table.click();
+        }, {passive:false});
         grips.table.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="16" height="16" rx="3"/><path d="M2 8h16M2 13h16M8 2v16"/></svg>';
         function plus(row) {
             return named(row?'Thêm hàng bên dưới':'Thêm cột bên phải','＋',guard(s=>{
