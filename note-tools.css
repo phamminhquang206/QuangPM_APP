@@ -101,6 +101,10 @@ html[data-theme="light"] #notes-section .nt-panel button.nt-danger { color: #be1
     width:31%;
     order:5;
 }
+@container note-pane (max-width: 550px) {
+    #notes-section .nt-in-table #notion-toolbar .nt-bar button.nt-break { font-size:0; flex:0 0 36px; }
+    #notes-section .nt-in-table #notion-toolbar .nt-bar button.nt-break::before { content:'↵'; font-size:22px; }
+}
 @container note-pane (max-width: 500px) {
     #notes-section #notion-toolbar:has(.nt-bar) { --slot:calc(100% / 8 - 1px); }
     #notes-section #notion-toolbar :is([data-command="italic"],[data-command="link"],[data-command="image"]) { display:none; }

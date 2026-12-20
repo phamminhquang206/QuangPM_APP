@@ -440,7 +440,10 @@
             app._focusEditorNode(next);
         });
         exit.title = 'Thoát bảng';
-        bar.append(undo,redo,tableButton,selectButton,zoom,exit);
+        const lineBreak = named('Xuống dòng trong ô','Xuống dòng',()=>insertCellBreak(anchorCell()),'nt-break');
+        // Keep the caret and the software keyboard in the editor when tapping the toolbar.
+        lineBreak.onpointerdown = e => e.preventDefault();
+        bar.append(undo,redo,tableButton,lineBreak,selectButton,zoom,exit);
         bar.addEventListener('click', () => app.toolbar.removeAttribute('data-panel'));
         function markSelection(cells, danger = false) {
             editor.querySelectorAll('[data-nt-mark]').forEach(n => n.removeAttribute('data-nt-mark'));
@@ -1069,6 +1072,26 @@
             if (!anchor || !editor.contains(anchor)) return null;
             return (anchor.nodeType === 1 ? anchor : anchor.parentElement)?.closest('td,th');
         }
+        function insertCellBreak(cell) {
+            const sel = getSelection();
+            if (!app.isEditing || !cell || !sel.rangeCount || !cell.contains(sel.focusNode)) {
+                message('Đặt con trỏ trong ô cần xuống dòng.');
+                return;
+            }
+            if (!document.execCommand?.('insertLineBreak',false)) {
+                const range = sel.getRangeAt(0);
+                range.deleteContents();
+                const br = document.createElement('br');
+                range.insertNode(br);
+                if (!br.nextSibling?.textContent && !br.nextElementSibling) br.after(document.createElement('br'));
+                range.setStartAfter(br);
+                range.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(range);
+                editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertLineBreak'}));
+            }
+            queueHandles();
+        }
         title.addEventListener('focus', leaveTable);
         editor.addEventListener('click', e => {
             if (!app.isEditing) return;
@@ -1117,8 +1140,14 @@
         });
         editor.addEventListener('keydown',e=>{
             const cell=anchorCell();
-            if (!app.isEditing || !cell || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
-                (e.key!=='Tab' && (e.key!=='Enter'||e.shiftKey))) return;
+            if (!app.isEditing || !cell || e.isComposing || e.ctrlKey || e.metaKey) return;
+            if (e.key==='Enter' && e.altKey) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                insertCellBreak(cell);
+                return;
+            }
+            if (e.altKey || (e.key!=='Tab' && (e.key!=='Enter'||e.shiftKey))) return;
             e.preventDefault();
             e.stopImmediatePropagation();
             choose(cell);

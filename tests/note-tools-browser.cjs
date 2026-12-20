@@ -176,6 +176,37 @@ module.exports = async function ({evaluate,send,sessionId}) {
     await evaluate(`document.querySelector('.nt-dialog').close();lib._openModal(null);ed.focus();
         pasteGrid('a\\tb','<table><tr><td>A<br>B</td><td>C</td></tr></table>');`);
     assert.equal(await evaluate("tbl().rows[0].cells[0].innerHTML"),'A<br>B');
+    await evaluate(`ed.focus(); getSelection().collapse(tbl().rows[0].cells[1].firstChild,1);`);
+    for (const type of ['rawKeyDown','keyUp']) {
+        await send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:1},sessionId);
+    }
+    await send('Input.insertText',{text:'D'},sessionId);
+    assert.equal(await evaluate(`(async()=>{
+        if (!tbl().rows[0].cells[1].contains(getSelection().anchorNode)) return false;
+        lib._flushDraft();
+        await afterSync();
+        lib._openModal(lib.editingNoteId);
+        return tbl().rows.length===1 && tbl().rows[0].cells[1].innerText==='C\\nD';
+    })()`),true,'Alt+Enter preserves a line break inside one cell after reopening');
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true},sessionId);
+    await evaluate("pick(0,1);ed.focus();getSelection().collapse(tbl().rows[0].cells[1].lastChild,1)");
+    await settle();
+    const key = await pos("document.querySelector('.nt-break')");
+    assert.equal(key.hit,true);
+    await pointer(true,0,key.x,key.y);
+    await pointer(true,2,key.x,key.y);
+    await settle();
+    await send('Input.insertText',{text:'E'},sessionId);
+    assert.equal(await evaluate(`(async()=>{
+        lib._flushDraft();
+        await afterSync();
+        lib._openModal(lib.editingNoteId);
+        return tbl().rows.length===1 && tbl().rows[0].cells[1].innerText==='C\\nD\\nE';
+    })()`),true,'Touch toolbar inserts a new line in the same cell');
+    await send('Emulation.setTouchEmulationEnabled',{enabled:false},sessionId);
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},sessionId);
+    await settle();
     assert.equal(await evaluate(`lib._flushDraft();window.limitId=lib.editingNoteId;
         for (let n=0;n<13;n++) {
             lib._openModal(limitId);lib.titleInput.value='Bản '+n;lib._flushDraft();
