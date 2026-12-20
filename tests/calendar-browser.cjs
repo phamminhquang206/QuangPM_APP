@@ -62,6 +62,17 @@ module.exports=async({read,evaluate,resize})=>{
             c.account({uid:'other'},todo);
             await wait();
             if(d.open || d.innerText || c.events().length || c.muted(task)) throw Error('stale session');
+            requests.length=0;
+            data.sessionOnly=false;
+            data.needsUpgrade=true;
+            c.account(user,todo);
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            if(!c.options().needsLogin || requests.some(r=>r.action==='auto')) throw Error('Missing upgrade guard');
+            data.needsUpgrade=false;
+            requests.length=0;
+            c.account(user,todo);
+            await new Promise(resolve=>setTimeout(resolve,1100));
+            if(c.options().needsLogin || requests[0]?.action!=='status' || !requests.some(r=>r.action==='auto')) throw Error('Restore failed');
             return local===JSON.stringify(todo.tasks);
         } finally {
             c.account(null,todo);window.fetch=original;

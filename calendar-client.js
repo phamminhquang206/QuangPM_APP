@@ -29,6 +29,30 @@
     const signature=t=>JSON.stringify([t.id,t.startDate,t.endDate,t.reminder?.datetime,t.reminder?.leadMinutes??5,
         t.reminder?.frequency,!!t.reminder?.enabled,!!t.completed,!!t.reminder?.completed,!!t.reminder?.dismissed]);
     let current;
+    const needsLogin=s=>s.data.needsUpgrade || (s.data.sessionOnly && !s.access) || s.data.error==='reauth';
+    function waitForGoogle(s,login,until=Date.now()+600000) {
+        setTimeout(async()=>{
+            const waiting=()=>current===s && s.login===login && !login.email && dialog.open;
+            if(!waiting() || Date.now()>until) return;
+            if(!s.busy && !document.hidden) {
+                try {
+                    const result=await call(s,'verify',login);
+                    if(!waiting() || s.busy) return;
+                    if(result.email) {
+                        login.email=result.email;
+                        s.popup?.close();
+                        return show(s);
+                    }
+                } catch(e) {
+                    if(e.message==='stale' && waiting() && !s.busy) {
+                        s.login=null;
+                        return show(s,messages.stale);
+                    }
+                }
+            }
+            if(waiting()) waitForGoogle(s,login,until);
+        },2500);
+    }
     async function call(s,action,fields={}) {
         const token=await s.user.getIdToken();
         if(current!==s) throw Error('stale');
@@ -41,7 +65,7 @@
     }
     function range(s,first,last) {
         const key=[s.data.generation,s.source,first,last].join('|');
-        if((s.data.sessionOnly && !s.access) || s.range===key || s.data.paused || !s.data.connected || !s.data.generation || s.data.error==='reauth') return;
+        if(needsLogin(s) || s.range===key || s.data.paused || !s.data.connected || !s.data.generation || s.data.error==='reauth') return;
         s.range=key;s.period={first,last};
         s.overlay=[];
         const sources=s.source?['',s.source]:[''];
@@ -58,7 +82,7 @@
         if(data.paused || !data.connected || data.generation!==s.data.generation) {
             s.range=null;s.overlay=[];s.sources=null;s.source='';
         }
-        if(!data.connected) s.access=null;
+        if(!data.connected || !data.sessionOnly) s.access=null;
         s.data=data;s.updated=Date.now();
         if(data.pending && !data.error && !data.paused && (!data.sessionOnly || s.access)) schedule();
         if(s.period && data.connected) {
@@ -93,12 +117,17 @@
                 if(target.origin!=='https://accounts.google.com') throw Error('provider');
                 s.login={session:result.session,key:result.key};
                 s.popup.location.replace(target.href);
+                waitForGoogle(s,s.login);
             } else if(action==='verify') {
-                if(result.email) s.login.email=result.email;
+                if(result.email) {s.login.email=result.email;s.popup?.close();}
                 else message='Hoàn tất cấp quyền ở cửa sổ Google rồi thử lại.';
             } else {
                 s.login=null;
                 apply(s,result);
+                if(action==='status' && result.connected && !result.sessionOnly && !needsLogin(s) && !result.paused && !s.restored) {
+                    s.restored=true;
+                    schedule();
+                }
                 if(result.revokeFailed) message='Hãy thu hồi quyền thủ công trong tài khoản Google.';
             }
         } catch(e) {
@@ -154,7 +183,9 @@
             run(s,'connect',{readOnly});
         });
         if(data.sessionOnly) dialog.append(el('p','Đồng bộ khi mở FlowHub bằng cùng tài khoản Google. Khi phiên hết hạn hoặc tải lại trang, hãy kết nối lại. Google vẫn giữ các nhắc đã đồng bộ.'));
-        const connect=connectButton('Kết nối Google',!!data.readOnly);
+        if(data.needsUpgrade) dialog.append(el('p','Cấp quyền một lần bằng tài khoản bên dưới để tự đồng bộ sau khi tải lại trang. Các liên kết cũ được giữ nguyên.'));
+        else if(data.sessionOnly===false && !data.error) dialog.append(el('p',data.connected?'Đã lưu kết nối Google. FlowHub tự gia hạn khi cần.':'FlowHub sẽ lưu quyền truy cập đã mã hóa để tự kết nối lại khi mở ứng dụng.'));
+        const connect=connectButton(data.needsUpgrade?'Bật kết nối lâu dài':'Kết nối Google',!!data.readOnly);
         if(s.login) {
             dialog.append(el('p',s.login.email?'Dùng '+s.login.email+' cho lịch riêng FlowHub, giờ Việt Nam. Việc mới có lịch sẽ tự đồng bộ nếu bạn giữ dấu chọn.':'Hoàn tất đăng nhập ở cửa sổ Google.'));
             row(button('Hủy',()=>{s.login=null;s.access=null;show(s);}),s.login.email?
@@ -166,7 +197,7 @@
             row(connect,button('Kiểm tra kết nối',()=>run(s,'status')));
             return;
         }
-        if(data.sessionOnly && !s.access) {
+        if(needsLogin(s)) {
             row(el('strong',data.email),connect);
         } else if(data.paused) {
             row(el('strong',data.email),button('Tiếp tục đồng bộ',()=>run(s,'resume')));
@@ -264,7 +295,7 @@
     function options() {
         const a=current?.data;
         if(!a?.connected || !a.autoKey || a.paused) return null;
-        return {key:a.autoKey,checked:a.autoNew!==false,needsLogin:a.sessionOnly && !current.access};
+        return {key:a.autoKey,checked:a.autoNew!==false,needsLogin:needsLogin(current)};
     }
     function badge(t) {
         const data=current?.data;
@@ -273,13 +304,13 @@
         if(link?.status==='ok') return 'Đã liên kết Google Calendar';
         if(link && link.status!=='pending') return messages[link.status]||'Cần kiểm tra Google Calendar';
         if(link || (t.calendarAuto && t.calendarAuto===data.autoKey && !data.excluded?.includes(t.id) && !t.completed))
-            return data.sessionOnly && !current.access?'Kết nối lại Google để đồng bộ':'Đang chờ Google Calendar';
+            return needsLogin(current)?'Kết nối lại Google để đồng bộ':'Đang chờ Google Calendar';
         return '';
     }
     function refresh() {
         const s=current;
         if(s?.busy) {s.again=true;return;}
-        if(s?.data.connected && (!s.data.sessionOnly || s.access) && !s.data.paused && !s.busy && !s.login && !s.data.error?.includes('reauth'))
+        if(s?.data.connected && !needsLogin(s) && !s.data.paused && !s.busy && !s.login && !s.data.error?.includes('reauth'))
             run(s,'auto',{},true);
     }
     open.onclick=()=>{if(current) {show(current);if(!current.busy && !current.login) run(current,'status');}};

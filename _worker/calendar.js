@@ -178,7 +178,7 @@ async function command(env,who,input,notify) {
     const sessionOnly=!configured(env);
     if(action==='status') {
         const a=await read(db,uid);
-        return {...publicState(a),sessionOnly:!a.secret && sessionOnly};
+        return {...publicState(a),sessionOnly:!a.secret && sessionOnly,needsUpgrade:!!(a.active && !a.secret && !sessionOnly)};
     }
     let profile;
     if(sessionOnly && !['disconnect','unlink','pause'].includes(action)) {
@@ -199,6 +199,7 @@ async function command(env,who,input,notify) {
     if(action==='sources'||action==='overlay') {
         const a=await read(db,uid);
         check(a.active && !a.paused && a.generation===input.generation,'stale');
+        if(!sessionOnly)check(a.secret,'reauth');
         if(sessionOnly)check(a.sessionOnly && a.sub===profile.sub,'ownership');
         const result=await google.overlay(uid,a,input,sessionOnly?who.session:null);
         const current=await read(db,uid);
@@ -233,6 +234,7 @@ async function command(env,who,input,notify) {
             Object.assign(a,{links:[],events:[],mode:'google',...a,...identity,active:true,generation:id(),paused:false,error:null});
             await save();
         } else check(a.active && a.generation===input.generation,'stale');
+        if(!sessionOnly && !['disconnect','pause','unlink'].includes(action)) check(a.secret,'reauth');
         if(action==='preferences') {
             check(typeof input.autoNew==='boolean');
             a.autoNew=input.autoNew;

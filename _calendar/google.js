@@ -9,7 +9,7 @@ function seal(value,uid) {
     const iv=crypto.randomBytes(12);
     const cipher=crypto.createCipheriv('aes-256-gcm',Buffer.from(process.env.CALENDAR_KEY,'base64'),iv);
     cipher.setAAD(Buffer.from(uid));
-    return Buffer.concat([iv,cipher.update(value),cipher.final(),cipher.getAuthTag()]).toString('base64');
+    return Buffer.concat([iv,cipher.update(Buffer.from(value,'utf8')),cipher.final(),cipher.getAuthTag()]).toString('base64');
 }
 function open(value,uid) {
     const buf=Buffer.from(value,'base64');
