@@ -12,6 +12,41 @@ service cloud.firestore {
 
     match /freedom2027/{uid} {
       allow get, create: if canUseFreedom(uid);
+      match /links/{source} {
+        allow read: if canUseFreedom(uid);
+        allow create, update: if canUseFreedom(uid)
+          && request.resource.data.keys().hasOnly(['source','versions','rev'])
+          && request.resource.data.source == source
+          && source.matches('(task|habit)_[a-zA-Z0-9_.-]+')
+          && request.resource.data.versions is list
+          && request.resource.data.rev is int
+          && request.resource.data.rev == request.resource.data.versions.size()
+          && request.resource.data.rev > 0
+          && request.resource.data.versions[request.resource.data.rev-1].from is string
+          && request.resource.data.versions[request.resource.data.rev-1].target is string
+          && request.resource.data.versions[request.resource.data.rev-1].xp is int
+          && (resource == null ? request.resource.data.rev == 1 :
+            request.resource.data.rev == resource.data.rev + 1
+            && request.resource.data.versions[0:resource.data.rev] == resource.data.versions);
+      }
+      match /questSlots/{slot} {
+        allow read: if canUseFreedom(uid);
+        allow create, update: if canUseFreedom(uid) && slot.matches('quest_[0-9]+')
+          && request.resource.data.keys().hasOnly(['source'])
+          && request.resource.data.source.matches('(task|habit)_[a-zA-Z0-9_.-]+');
+      }
+      match /contributions/{key} {
+        allow read: if canUseFreedom(uid);
+        allow create, update: if canUseFreedom(uid)
+          && request.resource.data.keys().hasOnly(['source','day','done','title','linkId','label','xp','target','rev','at','owned'])
+          && request.resource.data.source is string && request.resource.data.day is string
+          && request.resource.data.done is bool && request.resource.data.title is string
+          && request.resource.data.linkId is string && request.resource.data.label is string
+          && request.resource.data.target is string && request.resource.data.rev is int
+          && request.resource.data.at is int && request.resource.data.xp is int
+          && request.resource.data.xp >= 0 && request.resource.data.xp <= 1000
+          && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done','rev','at','owned']));
+      }
       match /{kind}/{entry} {
         allow read, write: if kind in ['days', 'weeks', 'goals'] && canUseFreedom(uid);
       }

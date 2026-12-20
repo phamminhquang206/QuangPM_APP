@@ -196,6 +196,12 @@ test('completion uses one history entry as the reward receipt and keeps legacy s
     assert.deepEqual(await Promise.all([syncCompletion(db,user,shared),syncCompletion(db,user,shared)]),[true,false]);
     assert.equal(documents.get('data/focus_room').balance,50);
     assert.equal(documents.get('data/focus_session').active,null);
+    const linked={...session,id:'linked',activity:{source:'habit_read',title:'Reading'}};
+    assert.equal(await syncCompletion(db,user,linked),true);
+    assert.equal(await syncCompletion(db,user,linked),false);
+    assert.deepEqual(documents.get('pomodoro_history/focus-linked').activity,linked.activity);
+    assert.equal(documents.get('data/focus_room').balance,75);
+    assert.equal(documents.get('pomodoro_history/focus-a25').activity,undefined);
 });
 
 test('shared clock starts and cancels on a second device without cancelling a newer session', () => {

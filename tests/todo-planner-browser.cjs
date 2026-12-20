@@ -150,7 +150,7 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
     for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900]]) {
         await resize(width,height);
         assert.equal(await evaluate(`tq('#todo-section').scrollWidth<=tq('#todo-section').clientWidth+1 &&
-            getComputedStyle(tq('#tp-views')).display===(innerWidth<768?'none':'flex')`),true,'Responsive Todo at '+width);
+            tq('#tp-views [data-view=today]').offsetWidth > 0`),true,'Responsive Todo at '+width);
     }
     assert.equal(await evaluate(`(async () => {
         todo.openDateModal('0');
@@ -167,5 +167,56 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         const task=items.find(t=>t.id==='0');
         return task.text==='Bản nháp trên máy này' && task.subtasks[0].completed && items[0].id==='remote';
     })()`),true,'Live task update preserves an open draft and merges a remote subtask');
+    assert.equal(await evaluate(`(async () => {
+        todo.planner.getFreedom = () => freedom.plannerToday('allowed');
+        const original = JSON.stringify(todo.tasks);
+        const history = JSON.stringify([...store]);
+        tc('#tp-views [data-view=today]');
+        if (history !== JSON.stringify([...store]) || !tq('[data-quest="0"]')) return false;
+        const source = freedom.assistantToday('allowed');
+        const count = document.querySelectorAll('[data-quest]').length;
+        if (count !== source.tasks.length || source.tasks[0].done !== true) return false;
+        const root = tq('#todo-section');
+        const projected = freedom.plannerToday('allowed');
+        root.dataset.freedomToday='read';
+        todo._render();
+        if (!tq('[data-quest="0"] .tp-check').disabled || await projected.setDone(0,false)) return false;
+        root.dataset.freedomToday='off';
+        todo._render();
+        if (tq('[data-quest]') || !tq('.tp-day-row')) return false;
+        root.dataset.freedomToday='write';
+        todo._render();
+        await tq('[data-quest="0"] .tp-check').onclick();
+        if (freedom.assistantToday('allowed').points !== source.points - source.tasks[0].xp) return false;
+        await freedom.setAssistantQuest('allowed',source.day,0,true);
+        if (tq('[data-quest="0"] .tp-check').getAttribute('aria-pressed')!=='true') return false;
+        tc('#freedom-in-today');
+        if (tq('[data-quest]') || tq('#tab-freedom').hidden) return false;
+        tc('#freedom-in-today');
+        await tq('#freedom-enabled').onclick();
+        if (!tq('#tab-freedom').hidden || tq('[data-quest]') || listeners.size) return false;
+        await tq('#freedom-enabled').onclick();
+        return !!tq('[data-quest]') && JSON.stringify(todo.tasks)===original && JSON.stringify([...store])===history;
+    })()`),true,'Two-way check-in, preference switches and unchanged history');
+    assert.equal(await evaluate(`(async () => {
+        const stale = freedom.plannerToday('allowed');
+        await handleUser({uid:'other',emailVerified:true});
+        if (tq('[data-quest]') || !tq('#freedom-options').hidden || await stale.setDone(0,false)) return false;
+        const task = tq('.tp-day-row .tp-name').textContent;
+        await tq('.tp-day-row .tp-check').onclick();
+        if (!todo.tasks.find(t=>t.text===task)?.completed) return false;
+        await handleUser({uid:'other',emailVerified:false});
+        return !tq('[data-quest]') && !tq('#todo-list').textContent.includes('Freedom') && !!tq('.tp-day-row');
+    })()`),true,'Personal tasks work without Freedom and stale actions cannot write');
+    for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900],[2560,1280]]) {
+        await resize(width,height);
+        assert.equal(await evaluate(`tq('#todo-section').scrollWidth<=tq('#todo-section').clientWidth+1 &&
+            tq('#todo-list').scrollWidth<=tq('#todo-list').clientWidth+1`),true,'Today fits at '+width);
+    }
+    await evaluate(`(async () => {
+        await handleUser({uid:'allowed',emailVerified:true});
+        tc('#tp-views [data-view=list]');
+    })()`);
+    await require('./activities-browser.cjs')({evaluate,resize,read});
     console.log('Todo planner browser checks passed.');
 };

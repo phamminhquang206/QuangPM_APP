@@ -296,17 +296,25 @@
             this.onChange = onChange;
             this.tab = document.getElementById('tab-freedom');
             this.panel = document.getElementById('freedom-section');
+            this.options = document.getElementById('freedom-options');
+            this.enabledSwitch = document.getElementById('freedom-enabled');
+            this.todaySwitch = document.getElementById('freedom-in-today');
+            this.enabledSwitch.onclick = () => this.changePreference('enabled');
+            this.todaySwitch.onclick = () => this.changePreference('inToday');
             this.generation = 0;
             this.stops = [];
             this.clear();
             this.tab.addEventListener('click', () => this.render());
             auth.onIdTokenChanged(user => this.setAccount(user));
             root.addEventListener('online', () => {
-                if (!this.workspace && auth.currentUser) this.setAccount(auth.currentUser);
+                if (this.retryConnection && auth.currentUser) this.setAccount(auth.currentUser);
             });
         }
 
         clear() {
+            this.options.hidden = true;
+            this.allowedUser = null;
+            this.retryConnection = false;
             this.stops.splice(0).forEach(stop => stop());
             this.session?.close().catch(() => {});
             this.session = this.workspace = this.plan = this.uid = null;
@@ -324,11 +332,42 @@
             this.onChange();
         }
 
-        async setAccount(user) {
-            if (this.workspace && user?.uid === this.uid && user.emailVerified) return;
+        showOptions() {
+            this.options.hidden = false;
+            this.enabledSwitch.setAttribute('aria-checked', String(this.enabled));
+            this.todaySwitch.hidden = !this.enabled || !this.plan || this.plannerMode() === 'off';
+            this.todaySwitch.setAttribute('aria-checked', String(this.inToday));
+        }
+
+        changePreference(key) {
+            const user = this.allowedUser;
+            if (!user || (this.auth.currentUser && user.uid !== this.auth.currentUser.uid)) return;
+            this[key] = !this[key];
+            try { localStorage.setItem('flowhub_freedom_' + key + '_' + user.uid, String(this[key])); }
+            catch { /* The setting still works for this session. */ }
+            if (key === 'enabled') return this.setAccount(user, true);
+            this.showOptions();
+            this.onChange();
+        }
+
+        async setAccount(user, keepPreferences = false) {
+            if (!keepPreferences && this.workspace && user?.uid === this.uid && user.emailVerified) return;
             const generation = ++this.generation;
             this.clear();
             if (!user?.emailVerified) return;
+            // Turning the module off must work even when the network is down.
+            if (keepPreferences && !this.enabled) {
+                this.allowedUser = user;
+                this.showOptions();
+                return;
+            }
+            if (!keepPreferences) {
+                this.enabled = this.inToday = true;
+                try {
+                    this.enabled = localStorage.getItem('flowhub_freedom_enabled_' + user.uid) !== 'false';
+                    this.inToday = localStorage.getItem('flowhub_freedom_inToday_' + user.uid) !== 'false';
+                } catch { /* Optional device preferences. */ }
+            }
             let session;
             try {
                 session = await this.connect(user, generation);
@@ -338,15 +377,23 @@
                     await session.close();
                     return;
                 }
+                this.allowedUser = user;
+                if (!this.enabled) {
+                    this.showOptions();
+                    await session.close();
+                    return;
+                }
+                this.plan = JSON.parse(snapshot.data()?.planJson || 'null');
+                this.showOptions();
                 this.session = session;
                 this.workspace = workspace;
                 this.uid = user.uid;
-                this.plan = JSON.parse(snapshot.data()?.planJson || 'null');
                 // A plan can be imported on another device after this tab opened.
                 if (!this.plan) {
                     this.stops.push(workspace.onSnapshot({includeMetadataChanges:false}, doc => {
                         if (this.workspace !== workspace || this.plan || !doc.data()?.planJson) return;
                         this.plan = JSON.parse(doc.data().planJson);
+                        this.showOptions();
                         this.render();
                         this.onChange();
                     }, error => {
@@ -369,7 +416,11 @@
                 }
                 this.render();
                 this.onChange();
-            } catch {
+            } catch (error) {
+                if (generation === this.generation) {
+                    this.clear();
+                    this.retryConnection = error.code !== 'permission-denied';
+                }
                 await session?.close().catch(() => {});
             }
         }
@@ -389,6 +440,25 @@
             return { hasPlan: true, ready: true, day, points, maximum, rest,
                 tasks: dailyQuests(this.plan, day, record).filter(task => !task.off),
                 sleep: record.sleep ?? null, mood: record.mood ?? null, note: record.note || '' };
+        }
+
+        plannerMode() {
+            const mode = document.getElementById('todo-section')?.dataset.freedomToday;
+            return ['read','write'].includes(mode) ? mode : 'off';
+        }
+
+        plannerToday(uid) {
+            if (!this.inToday || this.plannerMode() === 'off') return null;
+            const current = this.assistantToday(uid);
+            if (!current?.ready) return null;
+            const workspace = this.workspace;
+            return {
+                day: current.day, tasks: current.tasks,
+                readOnly: this.plannerMode() !== 'write',
+                setDone: (index, done) => this.workspace === workspace && this.inToday && this.plannerMode() === 'write' &&
+                    this.setAssistantQuest(uid, current.day, index, done),
+                open: () => this.workspace === workspace && this.openToday(uid)
+            };
         }
 
         async setAssistantQuest(uid, day, index, done) {
@@ -452,6 +522,7 @@
                 const snapshot = await workspace.get({ source: 'server' });
                 if (this.workspace !== workspace) return;
                 this.plan = JSON.parse(snapshot.data()?.planJson || 'null');
+                this.showOptions();
                 this.status('Đã nạp kế hoạch.');
                 this.render();
                 this.onChange();
@@ -604,6 +675,7 @@
             const calendar = fold('Lịch ngày làm việc', pairs(schedule.tiles), pairs(this.plan.schedule), ...references(schedule));
             const layout = element('div', null, 'freedom-daily');
             const taskColumn = stack(tasks, calendar);
+            root.__activities?.dashboard(day,taskColumn);
             taskColumn.classList.add('freedom-task-column');
             layout.append(dailyProgress(points, max), taskColumn, dailyCheckIn(data, write));
             return layout;

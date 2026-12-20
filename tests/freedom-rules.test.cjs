@@ -49,4 +49,24 @@ test('Firestore grants access to the two listed verified accounts and isolates t
     await expect(403, '/freedom2027/other', other, plan);
     await expect(403, '/freedom2027/first', null);
     await expect(200, '/users/other/data/todos', other, progress);
+    await expect(200, '/users/other/activityTemplates/example', other, progress);
+    await expect(403, '/users/other/activityTemplates/example', first);
+    const str = stringValue => ({stringValue});
+    const int = n => ({integerValue:String(n)});
+    const link = '/freedom2027/first/links/habit_example';
+    const version = {mapValue:{fields:{from:str('2027-01-04'),target:str('month_0'),xp:int(15)}}};
+    const record = {source:str('habit_example'),rev:int(1),versions:{arrayValue:{values:[version]}}};
+    await expect(403,link,second,record);
+    await expect(403,'/freedom2027/other/links/habit_example',other,record);
+    await expect(200,link,first,record);
+    await expect(200,link,first,{...record,rev:int(2),versions:{arrayValue:{values:[version,version]}}});
+    await expect(403,link,first,record);
+    await expect(200,'/freedom2027/first/questSlots/quest_2',first,{source:record.source});
+    const entry = {source:record.source,day:str('2027-01-04'),title:str('Reading'),done:{booleanValue:true},
+        linkId:str('v1'),label:str('January'),xp:int(15),target:str('month_0'),rev:int(1),at:int(100)};
+    const contribution = '/freedom2027/first/contributions/habit_example_2027-01-04';
+    await expect(200,contribution,first,entry);
+    await expect(200,contribution,first,{...entry,done:{booleanValue:false}});
+    await expect(403,contribution,first,{...entry,xp:int(30)});
+    await expect(403,contribution,other);
 });

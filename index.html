@@ -24,7 +24,8 @@
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=5">
-    <link rel="stylesheet" href="todo-planner.css?v=3">
+    <link rel="stylesheet" href="todo-planner.css?v=4">
+    <link rel="stylesheet" href="activities.css?v=1">
 
     <!-- PWA Meta Tags -->
     <link rel="manifest" href="manifest.json">
@@ -157,6 +158,10 @@
                                 Chế độ tối
                                 <span class="theme-switch" aria-hidden="true"></span>
                             </button>
+                            <div id="freedom-options" hidden>
+                                <button class="theme-toggle" id="freedom-enabled" type="button" role="switch" aria-checked="false">Freedom trên máy này<span class="theme-switch" aria-hidden="true"></span></button>
+                                <button class="theme-toggle" id="freedom-in-today" type="button" role="switch" aria-checked="false">Hiện trong Hôm nay<span class="theme-switch" aria-hidden="true"></span></button>
+                            </div>
                             <button class="theme-toggle" id="todo-push-toggle" type="button" role="switch" aria-checked="false" aria-describedby="todo-push-status" disabled>
                                 <svg class="app-shell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zm5 10a2 2 0 0 0 4 0"/></svg>
                                 Nhắc Todo khi đóng app
@@ -238,6 +243,8 @@
                     <div id="room-timer" class="room-timer" role="timer" aria-label="Thời gian còn lại">25:00</div>
                     <p id="room-session-reward" class="room-muted">+25 xu khi hoàn thành</p>
                     <div id="room-setup" class="room-setup">
+                        <select id="activity-focus" aria-label="Gắn phiên tập trung" hidden></select>
+                        <small id="activity-focus-hint" class="room-muted" hidden></small>
                         <label for="room-duration">Thời lượng <span>(phút)</span></label>
                         <input id="room-duration" type="number" min="1" max="60" step="1" value="25" inputmode="numeric" required>
                         <div class="room-presets" aria-label="Thời lượng có sẵn">
@@ -363,7 +370,7 @@
         </section>
 
         <!-- ===== TODO SECTION ===== -->
-        <section id="todo-section" class="section active" role="tabpanel" aria-labelledby="tab-todo" tabindex="0">
+        <section id="todo-section" class="section active" role="tabpanel" aria-labelledby="tab-todo" tabindex="0" data-freedom-today="write">
             <div class="tp-top">
                 <h2>Công việc</h2>
                 <div id="tp-views" role="group" aria-label="Chế độ hiển thị"></div>
@@ -372,6 +379,13 @@
             <div class="tp-progress"><progress id="tp-progress" max="1" value="0"></progress><span id="tp-summary"></span></div>
             <div class="tp-tools">
                 <input id="tp-search" type="search" placeholder="Tìm công việc…" aria-label="Tìm công việc">
+                <button id="activity-open" class="act-btn" type="button" hidden>Thói quen</button>
+                <select id="activity-kind" aria-label="Loại công việc" hidden>
+                    <option value="all">Mọi loại</option><option value="task">Việc thường</option>
+                    <option value="repeat">Việc lặp lại</option><option value="check">Thói quen</option>
+                    <option value="minutes">Phút tập trung</option><option value="amount">Số lượng</option><option value="avoid">Cần tránh</option>
+                </select>
+                <select id="activity-goal" aria-label="Mục tiêu Freedom" hidden></select>
                 <div id="tp-period" hidden></div>
                 <label id="tp-group-label">Nhóm theo
                     <select id="tp-group"><option value="topic">Chủ đề</option><option value="status">Trạng thái</option></select>
@@ -957,6 +971,7 @@
     </div>
 
     <!-- ===== TODO DATE & REMINDER MODAL OVERLAY ===== -->
+    <dialog id="activities-dialog" aria-label="Thói quen và công việc lặp lại"></dialog>
     <div class="modal-overlay" id="todo-date-modal-overlay">
         <div class="modal-container todo-date-modal-container">
             <div class="modal-header">
@@ -972,6 +987,11 @@
                 <div class="tp-fields">
                     <label>Chủ đề<select id="tp-task-topic"></select></label>
                     <label>Trạng thái<select id="tp-task-status"></select></label>
+                </div>
+                <div class="act-line">
+                    <button type="button" class="act-btn" id="activity-new" hidden>Tạo thói quen hoặc việc lặp</button>
+                    <button type="button" class="act-btn" id="activity-task-focus" hidden>Tập trung</button>
+                    <button type="button" class="act-btn" id="activity-bind" hidden>Liên kết Freedom</button>
                 </div>
                 <div id="tp-detail-subs"></div>
                 <div class="todo-date-modal-fields">
@@ -1176,14 +1196,17 @@
     <script src="stock/stock-feature.js?v=1.3"></script>
     <script src="assistant.js?v=5"></script>
     <script src="focus-room-art.js?v=19"></script>
-    <script src="focus-room.js?v=8"></script>
-    <script src="freedom.js?v=8"></script>
-    <script src="todo-planner.js?v=3"></script>
+    <script src="focus-room.js?v=9"></script>
+    <script src="freedom.js?v=9"></script>
+    <script src="todo-planner.js?v=4"></script>
+    <script src="activity-core.js?v=1"></script>
+    <script src="activity-store.js?v=1"></script>
+    <script src="activities.js?v=1"></script>
     <script src="push-config.js"></script>
     <script src="todo-push.js"></script>
     <script src="note-tools.js?v=4"></script>
-    <script src="flow-sync.js?v=1"></script>
-    <script src="app.js?v=2.44"></script>
+    <script src="flow-sync.js?v=2"></script>
+    <script src="app.js?v=2.45"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

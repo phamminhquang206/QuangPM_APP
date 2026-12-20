@@ -174,13 +174,18 @@ const schedule=[['07:00–07:15','Wake up']];
             var listeners = new Map();
             var closures = 0;
             function ref(path) {
-                var doc = { path, id: path.split('/').at(-1), exists: store.has(path), data: () => store.get(path) };
+                var doc = { path, ref:{path}, metadata:{fromCache:false,hasPendingWrites:false},
+                    id: path.split('/').at(-1), exists: store.has(path), data: () => store.get(path) };
                 return {
                     ...doc,
                     doc: part => ref(path + '/' + part),
                     collection: part => ref(path + '/' + part),
-                    get: () => path.includes('/allowed') ? Promise.resolve(doc) : Promise.reject({ code: 'permission-denied' }),
+                    where: () => ref(path),
+                    get: () => path.includes('/allowed') ? Promise.resolve(path.split('/').length%2===0 ? doc :
+                        {metadata:doc.metadata,docs:[...store.keys()].filter(key=>key.startsWith(path+'/')).map(ref)})
+                        : Promise.reject({ code: 'permission-denied' }),
                     onSnapshot: (_, handler) => {
+                        if (typeof _==='function') handler=_;
                         var refresh = () => handler({ data:()=>store.get(path), metadata: { fromCache: false }, docs: [...store.keys()]
                             .filter(key => key.startsWith(path + '/')).map(ref) });
                         listeners.set(path, refresh);
@@ -188,16 +193,21 @@ const schedule=[['07:00–07:15','Wake up']];
                         return () => listeners.delete(path);
                     },
                     set: async fields => {
-                        store.set(path, { ...store.get(path), ...fields });
+                        const previous = store.get(path);
+                        store.set(path, { ...previous, ...fields,
+                            ...(fields.done && typeof fields.done === 'object' ? { done: { ...previous?.done, ...fields.done } } : {}) });
                         listeners.get(path.slice(0, path.lastIndexOf('/')))?.();
                     }
                 };
             }
             var db = { collection: ref, runTransaction: callback => callback({
-                get: doc => doc.get(), set: (doc, record) => store.set(doc.path, record)
+                get: doc => doc.get(), set: (doc, record) => doc.set(record)
             }) };
             var freedom = ProjectFreedom.mount({ onIdTokenChanged: callback => { handleUser = callback; } },
-                async () => ({ db, close: async () => { closures++; } }), () => assistant?.refreshFreedom());
+                async () => ({ db, close: async () => { closures++; } }), () => {
+                    window.todo?.planner.refreshToday();
+                    assistant?.refreshFreedom();
+                });
             var assistant = new FlowHubAssistant({
                 getTasks: () => [],
                 createFreedomCheckIn: (uid, report) => freedom.assistantCheckIn(uid, report),
@@ -358,13 +368,15 @@ const schedule=[['07:00–07:15','Wake up']];
                 })()`),true,`Assistant ${view} fits at ${width}px`);
             }
         }
-        assert.equal(await evaluate(`handleUser({ uid: 'other', emailVerified: true }).then(() =>
+        assert.equal(await evaluate(`var closedBeforeSwitch = closures;
+            handleUser({ uid: 'other', emailVerified: true }).then(() =>
             document.getElementById('tab-freedom').hidden && document.getElementById('freedom-section').childElementCount === 0 &&
             document.getElementById('assistant-freedom').hidden && document.getElementById('assistant-freedom-source').hidden &&
             document.getElementById('assistant-excerpt').value === '' && document.getElementById('assistant-checkin-panel').hidden &&
-            document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === 3)`), true,
+            document.querySelectorAll('.tab-nav .tab-btn:not([hidden])').length === 3 && listeners.size === 0 && closures === closedBeforeSwitch + 2)`), true,
         'Switching accounts hides Freedom and clears its attachment');
         console.log('Project Freedom browser checks passed: scope, autosave, navigation and Assistant sync.');
+        if (process.argv.includes('--activities')) return;
         await evaluate(fs.readFileSync(path.join(root, 'marked.min.js'), 'utf8'));
         await evaluate(fs.readFileSync(path.join(root, 'markdown.js'), 'utf8'));
         await evaluate(fs.readFileSync(path.join(root, 'note-tools.js'), 'utf8'));

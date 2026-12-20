@@ -114,6 +114,7 @@
             completedAt: pad(end.getHours()) + ':' + pad(end.getMinutes()),
             endedAt: session.endsAt
         };
+        if (!session.legacy && session.activity) entry.activity = session.activity;
         if (session.legacy) {
             entry.speciesName = session.speciesName || 'Khu vườn';
             entry.speciesIcon = session.speciesIcon || '🌱';
@@ -350,6 +351,8 @@
             const startedAt = Date.now();
             const id = root.crypto?.randomUUID?.() || startedAt + '-' + Math.random().toString(36).slice(2);
             const session = { id, minutes, startedAt, endsAt: startedAt + minutes * 60000, shared:true };
+            const activity = root.__activities?.focusTarget(this.uid);
+            if (activity) session.activity = activity;
             try {
                 localStorage.setItem(this.prefix + 'active', JSON.stringify(session));
                 this.shareClock({active:session});
@@ -414,7 +417,17 @@
             try {
                 for (const [key, session] of pending) {
                     if (this.uid !== uid) break;
-                    if (await syncCompletion(this.db, user, session) && !session.legacy) coins += session.minutes;
+                    const committed = await syncCompletion(this.db, user, session);
+                    if (committed && !session.legacy) coins += session.minutes;
+                    if (session.activity && !session.legacy) {
+                        if (!root.__activities || this.uid !== uid) break;
+                        // A second device may have cancelled the shared timer or
+                        // already committed it. Retry only a confirmed receipt.
+                        const receipt = committed ? session : (await user.collection('pomodoro_history')
+                            .doc('focus-' + session.id).get({source:'server'})).data();
+                        if (receipt?.activity?.source === session.activity.source)
+                            await root.__activities.finishFocus(uid,session);
+                    }
                     localStorage.removeItem(key);
                 }
                 success = true;

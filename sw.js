@@ -5,26 +5,30 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v117'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v118'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css?v=2.46',
-  './flow-sync.js?v=1',
-  './app.js?v=2.44',
+  './flow-sync.js?v=2',
+  './app.js?v=2.45',
   './note-tools.js?v=4',
   './note-tools.css?v=3',
   './todo-push.js',
   './push-config.js',
-  './todo-planner.css?v=3',
-  './todo-planner.js?v=3',
+  './todo-planner.css?v=4',
+  './todo-planner.js?v=4',
+  './activity-core.js?v=1',
+  './activity-store.js?v=1',
+  './activities.js?v=1',
+  './activities.css?v=1',
   './freedom.css?v=6',
-  './freedom.js?v=8',
+  './freedom.js?v=9',
   './freedom-dawn.svg',
   './freedom-summit.svg',
   './focus-room.css?v=10',
   './focus-room-art.js?v=19',
-  './focus-room.js?v=8',
+  './focus-room.js?v=9',
   './focus-room-assets/room-painted.webp',
   './focus-room-assets/sleeping-person.webp',
   './focus-room-assets/sofa-seated-angled.webp',

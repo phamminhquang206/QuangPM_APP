@@ -53,7 +53,7 @@
         return local;
     }
 
-    function watch({db, ref, initial, normalize, apply, error, conflict}) {
+    function watch({db, ref, initial, normalize, apply, error, conflict, combine=merge}) {
         let base = structuredClone(initial), stopped = false, ready = false;
         let running = false, retry, latest, seenCommit, reported = false;
         const queue = [];
@@ -110,7 +110,7 @@
                     const doc = await tx.get(ref);
                     if (stopped) throw new Error('Account changed');
                     const remote = normalize(doc.data() || {});
-                    job.result = merge(job.before,job.value,remote,conflict);
+                    job.result = combine(job.before,job.value,remote,conflict);
                     seenCommit = false;
                     tx.set(ref,job.result,{merge:true});
                     job.extra?.(tx);
@@ -133,7 +133,7 @@
             queue.shift();
             persist();
             running = reported = false;
-            job.resolve();
+            job.resolve(result);
             if (!queue.length) publish(seenCommit ? latest : result);
             else flush();
         }

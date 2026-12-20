@@ -1218,6 +1218,7 @@
         const seconds = session ? Math.max(0, Math.ceil((session.endsAt - Date.now()) / 1000)) : this.state.duration * 60;
         this.timerEl.textContent = formatTimeSeconds(seconds);
         this.reward.textContent = session?.legacy ? 'Phiên MyGarden' : '+' + (session?.minutes || this.state.duration) + ' xu khi hoàn thành';
+        if (session?.activity) this.reward.textContent += ' · ' + session.activity.title;
     };
 
     PomodoroTimer.prototype._render = function () {
@@ -1286,6 +1287,7 @@
             items.forEach(function (item) {
                 var icon = item.mode === 'room' ? '◷' : (item.speciesIcon || '🌱');
                 var name = item.mode === 'room' ? 'Tập trung' : (item.speciesName || item.species || 'MyGarden');
+                if (item.activity?.title) name += ' · ' + item.activity.title;
                 var mins = item.duration || item.minutes || (item.mode === '50' ? 40 : 25);
                 html += '<div class="history-item" style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:rgba(36,95,84,0.3); border:1px solid rgba(213,233,167,0.15); border-radius:10px; margin-bottom:6px; font-size:13px;">' +
                     '<span>' + escapeHtml(icon + ' ' + name + ' · ' + mins + ' phút' + (item.mode === 'room' ? ' · +' + item.coins + ' xu' : '')) + '</span>' +
@@ -1488,6 +1490,7 @@
         this.editingDateTaskId = task.id;
         this.editorBase = structuredClone(task);
         this.planner.prepareEditor(task, !taskId);
+        window.__activities?.editorButtons();
         var titleEl = document.getElementById('modal-task-title-input') || this.modalTaskTitleInput;
         if (titleEl) {
             titleEl.value = task.text || '';
@@ -1665,6 +1668,8 @@
     TodoList.prototype.addPlanTask = async function (turnId, plan) {
         var user = currentUser;
         if (!user) throw new Error('Authentication required');
+        await this.savingTasks;
+        if (currentUser !== user) throw new Error('Account changed');
         var ref = userDocRef('data').doc('todos');
         var task = createTodoTask('assistant-' + turnId, plan.title, '', '', plan.steps.map(function (step) {
             return { id: generateId(), text: step, completed: false };
@@ -1679,21 +1684,38 @@
             return task;
         });
         if (currentUser !== user) return;
-        if (!this.hasPlanTask(turnId)) this.tasks.unshift(saved);
+        if (!this.hasPlanTask(turnId)) {
+            this.tasks.unshift(saved);
+            this.savedStates.set(saved.id,!!saved.completed);
+            window.__activities?.tasksLoaded();
+        }
         this.planner.expanded.add(saved.id);
         this._render();
     };
 
-    TodoList.prototype.setStatus = function (task, status) {
+    function applyTaskStatus(task, status) {
         var previous = task.completed;
         task.completed = status === 'done';
         task.inProgress = status === 'doing';
         if (previous === task.completed) return;
-        if (task.completed && this.activeAlertTaskId === task.id) this._closeReminderAlertModal();
         if (task.reminder) {
             task.reminder.dismissed = task.completed;
             if (!task.completed || task.reminder.frequency === 'once') task.reminder.completed = task.completed;
         }
+    }
+
+    TodoList.prototype.setStatus = function (task, status) {
+        applyTaskStatus(task, status);
+        if (task.completed && this.activeAlertTaskId === task.id) this._closeReminderAlertModal();
+    };
+
+    // Use the same account-scoped queue as board, checklist and reminder edits.
+    TodoList.prototype.setTodayStatus = async function (task) {
+        if (!this.taskSync || !task.id || !this.tasks.includes(task) ||
+            this.tasks.filter(item=>item.id===task.id).length !== 1) return false;
+        this.setStatus(task, task.completed ? 'doing' : 'done');
+        this._scheduleNextTimer();
+        return this._saveTasks();
     };
 
     TodoList.prototype.toggleTask = function (id) {
@@ -1709,7 +1731,9 @@
         var self = this;
         showConfirmModal({
             title: t('confirmModalTitle'),
-            message: t('confirmDeleteTaskMsg'),
+            message: window.__activities?.store.link('task_'+id)
+                ? 'Việc này đã liên kết Freedom. Bạn có thể đánh dấu hoàn thành để giữ việc. Nếu xóa, lịch sử đóng góp vẫn còn. Xóa việc này?'
+                : t('confirmDeleteTaskMsg'),
             confirmText: t('confirmDelete'),
             onConfirm: function () {
                 self.tasks = self.tasks.filter(function (t) { return t.id !== id; });
@@ -2212,18 +2236,31 @@
     // Firestore persistence
     TodoList.prototype._saveTasks = function (automaticStage = false) {
         if (!currentUser || !this.planner.ready) return;
-        var owner = currentUser;
-        this.taskSync.save({items:this.tasks,topics:this.planner.topics})
-            .then(() => { if (!automaticStage && owner === currentUser) window.todoPush?.sync(); })
-            .catch(() => { /* The listener reports failures for the active account. */ });
+        const owner = currentUser, sync = this.taskSync;
+        if (!sync) return false;
+        const changed = new Set(this.tasks.filter(t=>this.savedStates.has(t.id) &&
+            this.savedStates.get(t.id)!==!!t.completed).map(t=>t.id));
+        this.savedStates=new Map(this.tasks.map(t=>[t.id,!!t.completed]));
+        this.savingTasks = sync.save({items:this.tasks,topics:this.planner.topics})
+            .then(saved => {
+                if (owner !== currentUser || this.taskSync!==sync) return false;
+                window.__activities?.tasksSaved(saved.items,changed);
+                if (!automaticStage) window.todoPush?.sync();
+                return true;
+            })
+            .catch(() => false);
         this._syncRemindersToWorker();
+        return this.savingTasks;
     };
     TodoList.prototype._loadTasks = function () {
         this.taskSync?.close();
         this.taskSync = null;
         var user = currentUser;
+        this.savingTasks=null;
+        this.savedStates=new Map();
         this.tasks = [];
         this.planner.reset();
+        window.__activities?.account(user);
         this.closeDateModal();
         this._closeReminderAlertModal();
         this._render();
@@ -2232,6 +2269,10 @@
         if (!user) return;
         this.taskSync = FlowSync.watch({
             db, ref:userDocRef('data').doc('todos'),
+            combine: (before, local, remote) => ({
+                items: window.TodoPlanner.mergeRows(before.items,local.items,remote.items),
+                topics: window.TodoPlanner.mergeRows(before.topics,local.topics,remote.topics,false)
+            }),
             initial:{items:[],topics:[]},
             normalize: data => ({items:data.items || [], topics:this.planner.normalizeTopics(data.topics)}),
             apply: data => {
@@ -2241,6 +2282,8 @@
                 const key = typing && active.dataset.editKey;
                 const draft = key && [active.value,active.selectionStart,active.selectionEnd];
                 this.tasks = data.items;
+                this.savedStates=new Map(this.tasks.map(t=>[t.id,!!t.completed]));
+                window.__activities?.tasksLoaded();
                 this.planner.load(data.topics);
                 this._render();
                 if (key) {
@@ -5377,7 +5420,17 @@
                     await session.delete();
                     throw error;
                 }
-            }, function () { window.__assistantApp?.refreshFreedom(); });
+            }, function () {
+                window.__activities?.freedomChanged();
+                window.__todoApp.planner.refreshToday();
+                window.__assistantApp?.refreshFreedom();
+            });
+            window.__todoApp.planner.getFreedom = () => freedomApp.plannerToday(currentUser?.uid);
+        }
+        if (window.FlowActivities) {
+            window.__activities = new window.FlowActivities(db,window.__todoApp,freedomApp,
+                message => PwaManager.showToast(message,'◷'));
+            if (currentUser) window.__activities.account(currentUser);
         }
         window.__assistantApp = new window.FlowHubAssistant({
             db: db,

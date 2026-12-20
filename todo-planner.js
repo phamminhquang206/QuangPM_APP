@@ -23,6 +23,25 @@
     const late = t => !t.completed && t.endDate &&
         (t.endDate.length > 10 ? Date.parse(t.endDate) < Date.now() : day(t.endDate) < today());
     const onDay = t => !t.completed && t.endDate && day(t.endDate) === today();
+    // These rows exist only in the view. Never put a Freedom quest in app.tasks.
+    function todayRows(tasks, freedom, date = iso(today()), reminderTime = () => null) {
+        const rows = tasks.filter(t => {
+            const start = t.startDate?.slice(0, 10);
+            const end = t.endDate?.slice(0, 10);
+            if (end && end < date) return !t.completed;
+            if (end === date || start === date || (start && start < date && (end || !t.completed))) return true;
+            const reminder = reminderTime(t);
+            if (!Number.isFinite(reminder)) return false;
+            const local = new Date(reminder);
+            return new Date(reminder - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10) === date;
+        }).sort((a,b) => (a.endDate || '9999').localeCompare(b.endDate || '9999'));
+        if (freedom) {
+            for (const quest of freedom.tasks) {
+                rows.push({ quest, text: quest.title, completed: quest.done, endDate: date });
+            }
+        }
+        return rows;
+    }
     const icons = {
         board: 'M3 4h18v16H3zM9 4v16M15 4v16',
         timeline: 'M3 3v18h18M7 6h8m-5 5h11M7 16h6',
@@ -96,10 +115,23 @@
             this.list = $('todo-list');
             this.wide = matchMedia('(min-width: 768px) and (orientation: landscape), (min-width: 1100px)');
             this.wide.addEventListener('change', () => this.render());
+            $('tab-todo').addEventListener('click', () => this.refreshToday());
+            this.refreshToday = () => {
+                if (this.view === 'today' && this.ready) this.render();
+            };
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) this.refreshToday();
+            });
+            // Recheck deadlines on minute boundaries, including after standby.
+            const schedule = () => setTimeout(() => {
+                if (!document.hidden && this.root.classList.contains('active')) this.refreshToday();
+                schedule();
+            }, 60000 - Date.now() % 60000);
+            schedule();
             this.view = 'board';
             try {
                 const pref = localStorage.getItem('flowhub_todo_view');
-                if (['board','timeline','list'].includes(pref)) this.view = pref;
+                if (['board','timeline','list','today'].includes(pref)) this.view = pref;
             } catch { /* Storage is optional. */ }
             this.span = 14;
             this.origin = today() - (today() + 3) % 7;
@@ -127,6 +159,8 @@
             this.finished = new Set();
             this.topics = [];
             this.pending = new Map();
+            this.savingToday = new Set();
+            this.todayError = '';
             $('tp-topic-dialog').close();
             $('btn-add-todo').disabled = true;
         }
@@ -146,21 +180,40 @@
         }
         render() {
             const wide = this.wide.matches;
-            const view = wide ? this.view : 'list';
+            const view = wide || this.view === 'today' ? this.view : 'list';
             this.root.dataset.mode = view;
             this.root.classList.toggle('tp-small', !wide);
-            const tasks = this.app.tasks;
+            const freedom = view === 'today' && this.ready ? this.getFreedom?.() : null;
+            const activities = window.__activities;
+            let tasks = view === 'today' ? todayRows(this.app.tasks, freedom, iso(today()), t => this.app._getTaskTargetMs(t)) : this.app.tasks;
+            if (activities) {
+                activities.pick.hidden = view !== 'list';
+                activities.destination.hidden = view !== 'list' || activities.destination.options.length<=1;
+                if (view === 'list') {
+                    const {pick,destination,store} = activities;
+                    tasks = ['all','task'].includes(pick.value) ? tasks.filter(t=>!destination.value ||
+                        store.link('task_'+t.id)?.target===destination.value) : [];
+                }
+                if (this.ready && (view === 'today' || view === 'list')) {
+                    const extra = activities.rows(view,freedom);
+                    const represented = new Set(extra.map(t=>t.linkedQuest).filter(Boolean));
+                    tasks = tasks.filter(t=>!represented.has(t.quest)).concat(extra);
+                }
+            }
             const total = tasks.length;
             const completed = tasks.filter(t => t.completed).length;
             $('tp-summary').textContent = completed + '/' + total + ' hoàn thành';
             $('tp-progress').value = completed / (total || 1);
-            $('tp-views').replaceChildren(...['board','timeline','list'].map((key, i) => {
-                const label = ['Bảng thẻ','Dòng thời gian','Danh sách'][i];
+            const views = wide ? ['board','timeline','list','today'] : ['list','today'];
+            $('tp-views').replaceChildren(...views.map(key => {
+                const label = { board:'Bảng thẻ', timeline:'Dòng thời gian', list:'Danh sách', today:'Hôm nay' }[key];
                 const button = btn('tp-view', label, () => {
+                    if (view !== key && (view === 'today' || key === 'today')) this.resetFilters();
                     this.view = key;
                     try { localStorage.setItem('flowhub_todo_view', key); } catch { /* Optional. */ }
                     this.render();
-                }, icon(key), label);
+                }, icon(key === 'today' ? 'date' : key), label);
+                button.dataset.view = key;
                 button.setAttribute('aria-pressed', String(view === key));
                 return button;
             }));
@@ -191,10 +244,71 @@
                 return;
             }
             if (view === 'board') this.board(filtered);
+            if (view === 'today') this.agenda(filtered, freedom);
             if (view === 'timeline') this.timeline(filtered);
-            if (view === 'list' && filtered.length) this.rows(filtered, wide);
-            if (!filtered.length && view !== 'board') this.list.append(box('tp-empty', total ? 'Không có công việc phù hợp' : 'Chưa có công việc. Chọn ＋ Thêm để bắt đầu.'));
+            if (view === 'list' && filtered.length) {
+                const personal=filtered.filter(t=>!t.activity);
+                if(personal.length) this.rows(personal, wide);
+                const recurring=filtered.filter(t=>t.activity);
+                if(recurring.length) this.list.append(box('tp-day-group',...recurring.map(t=>activities.activityRow(t))));
+            }
+            if (!filtered.length && view !== 'board') this.list.append(box('tp-empty', total ? 'Không có công việc phù hợp' :
+                view === 'today' ? 'Hôm nay chưa có việc đến hạn.' : 'Chưa có công việc. Chọn ＋ Thêm để bắt đầu.'));
             this.list.scrollLeft = left;
+        }
+        agenda(tasks, freedom) {
+            const groups = new Map(['Quá hạn','Trong ngày','Thói quen & việc lặp','Freedom','Đã hoàn thành'].map(title=>[title,[]]));
+            for (const t of tasks) {
+                const group = t.completed ? 'Đã hoàn thành' : t.activity ? 'Thói quen & việc lặp' : t.quest ? 'Freedom' : late(t) ? 'Quá hạn' : 'Trong ngày';
+                groups.get(group).push(t);
+            }
+            const agenda = box('tp-agenda');
+            if (this.todayError) {
+                const error = box('tp-danger', this.todayError);
+                error.setAttribute('role','alert');
+                agenda.append(error);
+            }
+            for (const [title, items] of groups) {
+                if (!items.length) continue;
+                const section = el('section','tp-day-group',el('h3','',title,el('span','',String(items.length))));
+                for (const t of items) {
+                    if (t.activity) {
+                        section.append(window.__activities.activityRow(t));
+                        continue;
+                    }
+                    const quest = t.quest;
+                    const key = quest ? 'quest:' + freedom.day + ':' + quest.index : 'personal';
+                    const pending = this.savingToday;
+                    const tick = check(t, async () => {
+                        if (pending !== this.savingToday || pending.has(key)) return;
+                        pending.add(key);
+                        tick.disabled = true;
+                        this.todayError = '';
+                        if (!quest) this.list.querySelectorAll('.tp-day-row:not([data-quest]) .tp-check')
+                            .forEach(button => { button.disabled = true; });
+                        try {
+                            const saved = quest ? await freedom.setDone(quest.index, !t.completed) :
+                                await this.app.setTodayStatus(t);
+                            if (!saved) throw new Error('Not saved');
+                        } catch {
+                            if (pending === this.savingToday) this.todayError = 'Chưa lưu được thay đổi. Kiểm tra kết nối và thử lại.';
+                        } finally {
+                            pending.delete(key);
+                            if (pending === this.savingToday) this.refreshToday();
+                        }
+                    });
+                    tick.disabled = pending.has(key) || !!(quest && freedom.readOnly);
+                    if (quest && freedom.readOnly) tick.title = 'Mở Freedom để cập nhật';
+                    const name = btn('tp-name', t.text, quest ? freedom.open : () => this.app.openDateModal(t.id));
+                    const meta = quest ? box('tp-meta',tag({name:'Freedom',color:2}),el('span','tp-date','+' + quest.xp + ' XP')) :
+                        box('tp-meta',tag(this.topic(t)),deadline(t));
+                    const row = box('tp-day-row' + (t.completed ? ' is-done' : ''),tick,name,meta);
+                    if (quest) row.dataset.quest = quest.index;
+                    section.append(row);
+                }
+                agenda.append(section);
+            }
+            this.list.append(agenda);
         }
         board(tasks) {
             const byTopic = $('tp-group').value === 'topic';
@@ -576,5 +690,59 @@
             };
         }
     }
-    window.TodoPlanner = TodoPlanner;
+    // Three-way merge by ID. Keep untouched server records (including fields
+    // unknown to this client) and fail closed on conflicting edits.
+    function same(a,b) {
+        if (a===b) return true;
+        if (!a || !b || typeof a!=='object' || typeof b!=='object') return false;
+        if (typeof a.isEqual==='function') return a.isEqual(b);
+        return Array.isArray(a)===Array.isArray(b) && Object.keys(a).length===Object.keys(b).length &&
+            Object.keys(a).every(k=>Object.hasOwn(b,k) && same(a[k],b[k]));
+    }
+    function mergeRows(before,after,server,prepend=true) {
+        const conflict=()=>{ throw Error('Công việc đã thay đổi trên thiết bị khác.'); };
+        if(same(before,after)) return server;
+        if(same(after,server)) return server;
+        const index=rows=>{
+            const map=new Map();
+            for(const row of rows) {
+                if(row.id==null || map.has(row.id)) conflict();
+                map.set(row.id,row);
+            }
+            return map;
+        };
+        const old=index(before), next=index(after), fresh=index(server);
+        const added=[];
+        for(const row of after) {
+            const base=old.get(row.id), remote=fresh.get(row.id);
+            if(same(row,base) || same(row,remote)) continue;
+            if(!base) {
+                if(remote) conflict();
+                added.push(row);
+                continue;
+            }
+            if(!remote) conflict();
+            const merged={...remote};
+            for(const field of new Set([...Object.keys(base),...Object.keys(row)])) {
+                if(same(base[field],row[field]) || same(row[field],remote[field])) continue;
+                if(field==='subtasks' && [base[field],row[field],remote[field]].every(Array.isArray)) {
+                    merged[field]=mergeRows(base[field],row[field],remote[field],false);
+                    continue;
+                }
+                if(!same(base[field],remote[field])) conflict();
+                if(Object.hasOwn(row,field)) merged[field]=row[field];
+                else delete merged[field];
+            }
+            fresh.set(row.id,merged);
+        }
+        for(const [id,row] of old) if(!next.has(id) && fresh.has(id)) {
+            if(!same(row,fresh.get(id))) conflict();
+            fresh.delete(id);
+        }
+        return prepend?[...added,...fresh.values()]:[...fresh.values(),...added];
+    }
+    TodoPlanner.mergeRows=mergeRows;
+    TodoPlanner.same=same;
+    if (typeof module === 'object' && module.exports) module.exports = { todayRows,mergeRows };
+    else window.TodoPlanner = TodoPlanner;
 })();

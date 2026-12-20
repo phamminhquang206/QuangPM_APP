@@ -1,0 +1,71 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const C=require('../activity-core.js');
+const {mergeRows}=require('../todo-planner.js');
+const rule={title:'Study',kind:'minutes',target:60,unit:'min',from:'2028-02-28',anchor:'2028-02-28',schedule:'daily'};
+const template={id:'study',versions:[rule]};
+const entry=(t,day,amount=60)=>[C.key(t.id,day),{changes:[{id:'event',amount}]}];
+
+test('Calendar boundaries, weekdays, pauses, partial credit and historical targets',()=>{
+    assert.equal(C.dayKey(Date.parse('2028-02-28T17:00Z')),'2028-02-29');
+    assert.equal(C.shift('2028-02-29',1),'2028-03-01');
+    assert.equal(C.scheduled({...rule,schedule:'interval',every:2},'2028-03-01'),true);
+    assert.equal(C.scheduled({...rule,schedule:'days',days:[1,3]},'2028-02-29'),false);
+    const t={...template,versions:[rule,{...rule,from:'2028-03-02',target:120}]};
+    const entries=new Map([entry(t,'2028-02-28'),[C.key(t.id,'2028-02-29'),{rest:true}],entry(t,'2028-03-01'),entry(t,'2028-03-02')]);
+    const stats=C.stats(t,entries,'2028-03-02');
+    assert.equal(stats.streak,2);
+    assert.equal(stats.total,3);
+    assert.equal(stats.rate,67);
+    assert.ok(stats.strength>75 && stats.strength<85);
+    assert.equal(C.stats(t,entries,'2028-03-03').streak,0);
+    assert.equal(C.state(t,entries,'2028-03-02').ratio,.5);
+    assert.equal(C.perfect([t],entries,'2028-02-29'),null);
+    assert.equal(C.perfect([t],entries,'2028-03-01'),true);
+});
+test('Weekly and monthly streaks count fulfilled periods, not every day',()=>{
+    const t={...template,versions:[{...rule,schedule:'week',every:2}]};
+    const entries=new Map([entry(t,'2028-02-28'),entry(t,'2028-02-29')]);
+    assert.equal(C.stats(t,entries,'2028-03-06').streak,1);
+    assert.equal(C.stats(t,entries,'2028-03-13').streak,0);
+    assert.equal(C.activeOn(t,entries,'2028-03-01'),false);
+    const monthly={...t,versions:[{...rule,schedule:'month',every:2}]};
+    assert.equal(C.stats(monthly,entries,'2028-03-31').streak,1);
+    assert.equal(C.stats(monthly,entries,'2028-04-01').streak,0);
+});
+test('Replay, stale writes, negative habit and partial undo',()=>{
+    const apply=(v,change)=>C.applyChange(v,rule,template.id,rule.from,change);
+    const first={id:'focus-a',amount:25,focus:true,type:'add'};
+    const one=apply(null,first);
+    const two=apply(one,{...first,id:'focus-b',amount:35});
+    assert.equal(apply(two,first),two);
+    assert.throws(()=>apply(two,{id:'check',type:'check',checked:true,rev:0}));
+    const undo=apply(two,{type:'undo',source:first.id});
+    const state=e=>C.state(template,new Map([[C.key(template.id,rule.from),e]]),rule.from);
+    assert.equal(state(two).done,true);
+    assert.equal(state(apply(undo,first)).amount,35);
+    assert.equal(state(apply(two,{type:'fail',checked:true})).done,false);
+    assert.equal(state(apply(two,{type:'check',checked:false})).done,false);
+    assert.equal(state(apply(two,{type:'rest',checked:true})).due,false);
+});
+test('Todo merge retains unknown fields and remote additions, rejects conflicting edits and deletes',()=>{
+    const before=[{id:'a',text:'one',completed:false},{id:'b',text:'two'}];
+    const remote=[{id:'c'}, {...before[0],serverField:42,completed:true},{id:'b',text:'edited'}];
+    const next=[{...before[0],text:'renamed'},before[1]];
+    assert.deepEqual(mergeRows(before,next,remote),[remote[0],{...remote[1],text:'renamed'},remote[2]]);
+    assert.throws(()=>mergeRows(before,next,[{id:'a',text:'changed'}]));
+    assert.throws(()=>mergeRows(before,[before[0]],remote));
+    assert.throws(()=>mergeRows(before,next,[]));
+    assert.throws(()=>mergeRows(before,next,[...remote,...remote]));
+    assert.deepEqual(mergeRows(before,[{id:'d'},...before],remote),[{id:'d'},...remote]);
+});
+test('Independent checklist edits merge even when another device changed the parent title',()=>{
+    const base=[{id:'parent',text:'old',subtasks:[{id:'1',completed:false},{id:'2',completed:false}]}];
+    const local=structuredClone(base),remote=structuredClone(base);
+    local[0].subtasks[0].completed=true;
+    remote[0].text='changed';
+    remote[0].subtasks[1].completed=true;
+    const merged=mergeRows(base,local,remote);
+    assert.equal(merged[0].text,'changed');
+    assert.deepEqual(merged[0].subtasks.map(t=>t.completed),[true,true]);
+});
