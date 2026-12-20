@@ -23,6 +23,7 @@ export function reminders(doc) {
         const start = t.startDate?.stringValue;
         const time = timestamp(r.datetime?.stringValue || (frequency !== 'once' && start) || end || start);
         if (Number.isFinite(time)) result.push({
+            lead: Number(r.leadMinutes?.integerValue || 5),
             skipBefore: Number(r.stage?.integerValue || 0) >= 1,
             text: (t.text?.stringValue || 'Công việc').slice(0, 140),
             time, frequency, until: timestamp(end, true) || null
@@ -36,8 +37,9 @@ export function due(tasks, cursor, now) {
     const hits = [];
     for (const task of tasks) {
         let time = task.time;
+        const lead = [5,10,15,30].includes(task.lead) ? task.lead : 5;
         const period = task.frequency === 'daily' ? day : task.frequency === 'weekly' ? day * 7 : 0;
-        if (period) time += Math.max(0, Math.floor((now + 5 * minute - time) / period)) * period;
+        if (period) time += Math.max(0, Math.floor((now + lead * minute - time) / period)) * period;
         if (task.frequency === 'monthly') {
             const d = new Date(time + offset);
             while (time + 5 * minute < now - 5 * minute) {
@@ -48,9 +50,9 @@ export function due(tasks, cursor, now) {
         if (time !== task.time && task.until && time > task.until) continue;
         for (let i = 0; i < 3; i++) {
             if (i === 0 && task.skipBefore && time === task.time) continue;
-            const at = time + (i - 1) * 5 * minute;
+            const at = time + (i === 0 ? -lead : (i - 1) * 5) * minute;
             if (at > cursor && at <= now && now - at < 5 * minute) {
-                hits.push({ at, label: labels[i], text: task.text });
+                hits.push({ at, label: i === 0 ? `Còn ${lead} phút` : labels[i], text: task.text });
             }
         }
     }

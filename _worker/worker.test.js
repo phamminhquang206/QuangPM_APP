@@ -45,6 +45,14 @@ test('Firebase REST data and Vietnam timezone',()=>{
     assert.equal(reminders(documentAt(''))[0].time,time);
     assert.deepEqual(reminders(documentAt('',true)),[]);
 });
+test('calendar reminders use the selected advance notice without moving the start',()=>{
+    const doc = documentAt('');
+    doc.fields.items.arrayValue.values[0].mapValue.fields.reminder.mapValue.fields.leadMinutes={integerValue:'10'};
+    const tasks = reminders(doc);
+    assert.equal(due(tasks,time-11*m,time-10*m).title,'Còn 10 phút');
+    assert.equal(due(tasks,time-6*m,time-5*m),null);
+    assert.equal(due(tasks,time-m,time).at,time);
+});
 test('D1 lease, device isolation, retries, expiry and deduplication', async()=>{
     const DB = database();
     DB.prepare('INSERT INTO schedules VALUES(?,?,?)').bind('me','1',JSON.stringify([todo])).run();

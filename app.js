@@ -1532,7 +1532,8 @@
             end !== this.planner.dateInput(task.endDate, true);
         var freq = this.modalReminderFreq.value;
         var isReminder = this.modalReminderEnable.checked;
-        var changed = datesChanged || !!task.reminder?.enabled !== isReminder ||
+        var lead = Number(document.getElementById('tp-lead').value) || 5;
+        var changed = datesChanged || (isReminder && lead !== (task.reminder?.leadMinutes ?? 5)) || !!task.reminder?.enabled !== isReminder ||
             (isReminder && freq !== task.reminder?.frequency);
         if (datesChanged) {
             task.startDate = start;
@@ -1556,17 +1557,18 @@
                 var initStage = 0;
                 if (!isNaN(targetMs)) {
                     if (nowMs >= targetMs) initStage = 2;
-                    else if (nowMs >= targetMs - 5 * 60 * 1000) initStage = 1;
+                    else if (nowMs >= targetMs - lead * 60000) initStage = 1;
                     else initStage = 0;
                 }
 
-                if (task.reminder && task.reminder.datetime === initialDt && typeof task.reminder.stage === 'number') {
+                if (task.reminder && task.reminder.datetime === initialDt && (task.reminder.leadMinutes ?? 5) === lead && typeof task.reminder.stage === 'number') {
                     initStage = task.reminder.stage;
                 }
 
                 task.reminder = {
                     enabled: true,
                     datetime: initialDt,
+                    leadMinutes: lead,
                     frequency: freq,
                     stage: initStage,
                     dismissed: false,
@@ -1814,7 +1816,7 @@
             var stage = typeof task.reminder.stage === 'number' ? task.reminder.stage : 0;
             var dismissed = !!task.reminder.dismissed;
 
-            var cp1 = target - 5 * 60 * 1000; // -5m
+            var cp1 = target - (task.reminder.leadMinutes ?? 5) * 60000;
             var cp2 = target;                  // on-time
             var cp3 = target + 5 * 60 * 1000; // +5m (late)
 
@@ -1866,7 +1868,7 @@
             var target = self._getTaskTargetMs(task);
             if (!target) return;
 
-            var cp1 = target - 5 * 60 * 1000; // -5m
+            var cp1 = target - (task.reminder.leadMinutes ?? 5) * 60000;
             var cp2 = target;                  // on-time
             var cp3 = target + 5 * 60 * 1000; // +5m (late)
 
@@ -1975,9 +1977,10 @@
         var stageBadge = '';
 
         if (stage === 1) {
-            alertTitle = t('reminderStageBeforeTitle');
-            toastMsg = t('reminderStageBeforeToast').replace('{title}', titleText);
-            stageBadge = t('reminderStageBeforeBadge');
+            const before = key => t(key).replace('5', String(task.reminder.leadMinutes ?? 5));
+            alertTitle = before('reminderStageBeforeTitle');
+            toastMsg = before('reminderStageBeforeToast').replace('{title}', titleText);
+            stageBadge = before('reminderStageBeforeBadge');
         } else if (stage === 2) {
             alertTitle = t('reminderStageDueTitle');
             toastMsg = t('reminderStageDueToast').replace('{title}', titleText);
@@ -2160,6 +2163,7 @@
                     id: task.id,
                     text: task.text,
                     targetMs: targetMs,
+                    leadMinutes: task.reminder.leadMinutes ?? 5,
                     stage: typeof task.reminder.stage === 'number' ? task.reminder.stage : 0,
                     dismissed: !!task.reminder.dismissed,
                     subtasksSummary: subtasksSummary

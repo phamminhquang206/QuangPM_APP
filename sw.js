@@ -202,14 +202,15 @@ function syncRemindersInWorker(tasks) {
     const taskTitle = task.text || 'Công việc';
     const bodyText = task.subtasksSummary || 'FlowHub: Đã đến giờ làm việc của bạn';
 
-    const cp1 = targetMs - 5 * 60 * 1000; // -5m
+    const lead = task.leadMinutes ?? 5;
+    const cp1 = targetMs - lead * 60000;
     const cp2 = targetMs;                  // on-time
     const cp3 = targetMs + 5 * 60 * 1000; // +5m late
 
-    // Stage 1: -5m
+    // Stage 1: advance notice
     if (stage === 0 && cp1 > now) {
       scheduleSingleReminder(
-        '⏰ Sắp đến giờ (còn 5p): ' + taskTitle,
+        '⏰ Sắp đến giờ (còn ' + lead + 'p): ' + taskTitle,
         bodyText,
         cp1,
         'flowhub-task-' + task.id + '-1',
