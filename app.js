@@ -1807,7 +1807,7 @@
         var self = this;
 
         this.tasks.forEach(function (task) {
-            if (task.completed) return;
+            if (task.completed || window.__calendar?.muted(task)) return;
             if (!task.reminder || !task.reminder.enabled || task.reminder.completed) return;
 
             var target = self._getTaskTargetMs(task);
@@ -1862,7 +1862,7 @@
         var self = this;
 
         this.tasks.forEach(function (task) {
-            if (task.completed) return;
+            if (task.completed || window.__calendar?.muted(task)) return;
             if (!task.reminder || !task.reminder.enabled || task.reminder.completed) return;
 
             var target = self._getTaskTargetMs(task);
@@ -1959,7 +1959,7 @@
     };
 
     TodoList.prototype._presentReminder = function (task, stage, target) {
-        if (window.todoPush?.ready()) return;
+        if (window.todoPush?.ready() || window.__calendar?.muted(task)) return;
         // Do not replay stale lock-screen alerts when reopening a suspended PWA.
         if (stage === 3 && Date.now() - target >= 10 * 60000) return;
         var titleText = task.text || t('taskReminderDue');
@@ -2147,7 +2147,7 @@
         var activeTasks = [];
         if (this.tasks && this.tasks.length > 0) {
             this.tasks.forEach(function (task) {
-                if (task.completed) return;
+                if (task.completed || window.__calendar?.muted(task)) return;
                 if (!task.reminder || !task.reminder.enabled || task.reminder.completed) return;
                 var targetMs = self._getTaskTargetMs(task);
                 if (!targetMs) return;
@@ -2264,6 +2264,7 @@
         this.savedStates=new Map();
         this.tasks = [];
         this.planner.reset();
+        window.__calendar?.account(user,this);
         window.__activities?.account(user);
         this.closeDateModal();
         this._closeReminderAlertModal();
@@ -5426,10 +5427,13 @@
                 }
             }, function () {
                 window.__activities?.freedomChanged();
-                window.__todoApp.planner.refreshToday();
+                const planner=window.__todoApp.planner;
+                if (planner.ready && planner.scope==='all' && planner.view==='timeline' && planner.calendar.mode!=='gantt') planner.render();
+                else planner.refreshToday();
                 window.__assistantApp?.refreshFreedom();
             });
             window.__todoApp.planner.getFreedom = () => freedomApp.plannerToday(currentUser?.uid);
+            window.__todoApp.planner.getFreedomCalendar = () => freedomApp.plannerCalendar(currentUser?.uid);
         }
         if (window.FlowActivities) {
             window.__activities = new window.FlowActivities(db,window.__todoApp,freedomApp,

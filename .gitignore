@@ -15,6 +15,11 @@ Thumbs.db
 /FlowHub-activities-*.json
 /FlowHub-backup-*.json
 
+/_calendar/node_modules/
+/_calendar/.env*
+/_calendar/.secret*
+/_calendar/*credentials*.json
+
 # Local Cloudflare configuration and credentials
 /_worker/node_modules/
 /_worker/.wrangler/

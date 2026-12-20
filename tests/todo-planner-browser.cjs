@@ -12,6 +12,9 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
     await resize(1024,640);
     await evaluate(`
         style.textContent += ${JSON.stringify(read('todo-planner.css'))};
+        style.textContent += ${JSON.stringify(read('calendar.css'))};
+        ${read('calendar-core.js')}
+        ${read('calendar-views.js')}
         ${read('todo-planner.js')}
         var todo = (() => {
             const currentUser = { uid: 'test' };
@@ -334,6 +337,24 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
             return ok;
         })()`),true,'Quick form fits '+width);
     }
+    await evaluate("tc('#tp-scope [data-scope=all]');tc('#tp-views [data-view=timeline]');var beforeCalendar=JSON.stringify(todo.tasks)");
+    for(const [width,height] of [[320,568],[853,533],[1440,900],[2560,1280]]) {
+        await resize(width,height);
+        assert.equal(await evaluate(`(()=>{
+            tc('[data-calendar=month]');
+            const cell=tq('.cal-cell.cal-today');
+            if(!cell || !cell.offsetWidth || tq('.cal-month').scrollWidth>innerWidth+1) return false;
+            cell.querySelector('.cal-plus').click();
+            const date=tq('#tp-quick input[type=date]').value;
+            tq('#tp-quick').close();
+            tc('[data-calendar=week]');
+            const days=document.querySelectorAll('.cal-column');
+            const ok=days.length===7 && [...days].some(n=>n.dataset.date===date && n.querySelector('.cal-chip'));
+            tc('[data-calendar=gantt]');
+            return ok && date===cell.dataset.date && beforeCalendar===JSON.stringify(todo.tasks);
+        })()`),true,'Calendar navigation and creation at '+width);
+    }
+    await require('./calendar-browser.cjs')({read,evaluate,resize});
     await evaluate("tc('#tp-scope [data-scope=all]');tc('#tp-views [data-view=list]');Object.defineProperty(window,'localStorage',previousStorage); true");
     console.log('Todo planner browser checks passed.');
 };

@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=5">
     <link rel="stylesheet" href="todo-planner.css?v=6">
+    <link rel="stylesheet" href="calendar.css?v=2">
     <link rel="stylesheet" href="activities.css?v=2">
 
     <!-- PWA Meta Tags -->
@@ -158,6 +159,7 @@
                                 Chế độ tối
                                 <span class="theme-switch" aria-hidden="true"></span>
                             </button>
+                            <button type="button" class="theme-toggle" id="google-open" hidden>Google Calendar</button>
                             <div id="freedom-options" hidden>
                                 <button class="theme-toggle" id="freedom-enabled" type="button" role="switch" aria-checked="false">Freedom trên máy này<span class="theme-switch" aria-hidden="true"></span></button>
                                 <button class="theme-toggle" id="freedom-in-today" type="button" role="switch" aria-checked="false">Hiện trong Hôm nay<span class="theme-switch" aria-hidden="true"></span></button>
@@ -399,6 +401,8 @@
                 </select>
             </div>
             <div id="tp-mobile-filters"></div>
+            <div id="tp-calendar" hidden></div>
+            <dialog id="cal-detail" aria-label="Công việc theo ngày"></dialog>
             <div id="todo-list"></div>
             <dialog id="tp-quick" aria-label="Tạo công việc"></dialog>
             <dialog id="tp-slot" aria-label="Xếp giờ hôm nay"></dialog>
@@ -977,6 +981,7 @@
 
     <!-- ===== TODO DATE & REMINDER MODAL OVERLAY ===== -->
     <dialog id="activities-dialog" aria-label="Thói quen và công việc lặp lại"></dialog>
+    <dialog id="google-dialog" aria-label="Google Calendar"></dialog>
     <div class="modal-overlay" id="todo-date-modal-overlay">
         <div class="modal-container todo-date-modal-container">
             <div class="modal-header">
@@ -1210,8 +1215,12 @@
     <script src="assistant.js?v=5"></script>
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=9"></script>
-    <script src="freedom.js?v=9"></script>
-    <script src="todo-planner.js?v=6"></script>
+    <script src="freedom.js?v=10"></script>
+    <script src="calendar-core.js?v=1"></script>
+    <script src="calendar-views.js?v=2"></script>
+    <script src="calendar-config.js?v=1"></script>
+    <script src="calendar-client.js?v=1"></script>
+    <script src="todo-planner.js?v=8"></script>
     <script src="activity-core.js?v=2"></script>
     <script src="activity-store.js?v=1"></script>
     <script src="activities.js?v=2"></script>
@@ -1219,7 +1228,7 @@
     <script src="todo-push.js"></script>
     <script src="note-tools.js?v=5"></script>
     <script src="flow-sync.js?v=2"></script>
-    <script src="app.js?v=2.47"></script>
+    <script src="app.js?v=2.49"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

@@ -1,0 +1,244 @@
+(function(root){
+    'use strict';
+    const endpoint=root.FLOWHUB_CALENDAR_URL;
+    if(!endpoint || !/^https:\/\//.test(endpoint)) return;
+    const $=id=>document.getElementById(id);
+    const dialog=$('google-dialog'),open=$('google-open');
+    const modes={google:'Chỉ Google Calendar',flowhub:'Chỉ FlowHub',both:'Cả hai',off:'Tắt thông báo'};
+    const messages={busy:'Đang đồng bộ. Hãy thử lại sau.',disabled:'Chưa bật dịch vụ cho tài khoản này.',
+        conflict:'Hai bên cùng chỉnh sửa',missing:'Đã mất sự kiện trên Google',ownership:'Không khớp tài khoản hoặc liên kết',
+        reminder:'Cần kiểm tra lịch nhắc hoặc giờ hoãn trước khi đổi giờ',reauth:'Cần kết nối lại Google',
+        scope:'Chưa cấp đủ quyền',partial:'Một số việc cần kiểm tra',invalid:'Hãy chọn đủ ngày và giờ hợp lệ',
+        unsupported:'Sự kiện không hỗ trợ đồng bộ',stale:'Dữ liệu vừa thay đổi. Hãy tải lại.',
+        duplicate:'ID trùng hoặc đã liên kết',calendar:'Cần kiểm tra lịch FlowHub trên Google',
+        push:'Chưa cập nhật được nhắc nền',limit:'Đã đạt giới hạn thử nghiệm',pending:'Đang chờ đồng bộ'};
+    const el=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};
+    function button(text,click) {
+        const b=el('button',text);b.type='button';b.onclick=click;return b;
+    }
+    function preview(t) {
+        let start=t.startDate,end=t.endDate;
+        if(!t.calendarBlock && start?.endsWith('T00:00') && end?.endsWith('T23:59')) {
+            start=start.slice(0,10);end=end.slice(0,10);
+        }
+        if(!start || !end || start.length!==end.length || start>end || (start===end && start.length!==10)) return null;
+        return {text:t.text,range:{start,end}};
+    }
+    const describe=p=>p.text+' · '+p.range.start.replace('T',' ')+' → '+p.range.end.replace('T',' ');
+    const signature=t=>JSON.stringify([t.id,t.startDate,t.endDate,t.reminder?.datetime,t.reminder?.leadMinutes??5,
+        t.reminder?.frequency,!!t.reminder?.enabled,!!t.completed,!!t.reminder?.completed,!!t.reminder?.dismissed]);
+    let current;
+    async function call(s,action,fields={}) {
+        const token=await s.user.getIdToken();
+        if(current!==s) throw Error('stale');
+        const response=await fetch(endpoint,{method:'POST',cache:'no-store',redirect:'error',
+            headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({action,generation:s.data.generation,...fields}),signal:AbortSignal.timeout(145000)});
+        const json=await response.json();
+        if(!response.ok) throw Error(json.errorCode);
+        return json;
+    }
+    function range(s,first,last) {
+        const key=[s.data.generation,s.source,first,last].join('|');
+        if(s.range===key || s.data.paused || !s.data.connected || !s.data.generation || s.data.error==='reauth') return;
+        s.range=key;s.period={first,last};
+        s.overlay=[];
+        const sources=s.source?['',s.source]:[''];
+        Promise.all(sources.map(source=>call(s,'overlay',{source,first,last}))).then(results=>{
+            if(current!==s || s.range!==key || !s.data.connected) return;
+            s.overlay=results.flatMap(r=>r.events||[]);
+            s.rangeError=false;
+            if(s.todo.planner.ready) s.todo._render();
+        }).catch(()=>{ if(current===s && s.range===key) s.rangeError=true; });
+    }
+    function apply(s,data) {
+        if(s!==current) return;
+        const changed=JSON.stringify([s.data.links,s.data.events])!==JSON.stringify([data.links,data.events]);
+        if(data.paused || !data.connected || data.generation!==s.data.generation) {
+            s.range=null;s.overlay=[];s.sources=null;s.source='';
+        }
+        s.data=data;s.updated=Date.now();
+        if(s.period && data.connected) {
+            s.range=null;
+            range(s,s.period.first,s.period.last);
+        }
+        try {
+            if(data.connected) localStorage.setItem(s.key,'1');
+            else localStorage.removeItem(s.key);
+        } catch {}
+        if(changed && s.todo.planner.ready) {
+            $('cal-detail')?.close();
+            s.todo._render();
+        }
+        s.todo._scheduleNextTimer();
+        s.todo._syncRemindersToWorker();
+    }
+    async function run(s,action,fields={},quiet=false) {
+        if(s!==current || s.busy) return;
+        s.busy=true;
+        if(!quiet) show(s,'Đang xử lý…');
+        let message='';
+        try {
+            const result=await call(s,action,fields);
+            if(s!==current) return;
+            if(action==='sources') s.sources=result.sources;
+            else if(action==='connect') {
+                const target=new URL(result.url);
+                if(target.origin!=='https://accounts.google.com') throw Error('provider');
+                s.login={session:result.session,key:result.key};
+                s.popup.location.replace(target.href);
+            } else if(action==='verify') {
+                if(result.email) s.login.email=result.email;
+                else message='Hoàn tất cấp quyền ở cửa sổ Google rồi thử lại.';
+            } else {
+                s.login=null;
+                apply(s,result);
+                if(result.revokeFailed) message='Hãy thu hồi quyền thủ công trong tài khoản Google.';
+            }
+        } catch(e) {
+            if(s!==current) return;
+            message=messages[e.message]||'Chưa đồng bộ được. Kiểm tra kết nối và thử lại.';
+            if(action==='connect') s.popup?.close();
+            if(action==='confirm' || (action==='verify' && e.message==='stale')) s.login=null;
+            if(action==='status' && s.data.connected) {
+                s.updated=0;
+                s.todo._scheduleNextTimer();
+            }
+        } finally {
+            s.busy=false;
+            if(current===s && dialog.open && !quiet) show(s,message);
+        }
+    }
+    function show(s,message='') {
+        if(!s || s!==current) return;
+        const data=s.data;
+        const row=(...nodes)=>{const r=el('div');r.append(...nodes);dialog.append(r);};
+        dialog.replaceChildren();
+        row(el('h2','Google Calendar'),button('Đóng',()=>dialog.close()));
+        if(message) {
+            const status=el('p',message);status.setAttribute('role','status');dialog.append(status);
+        }
+        if(!dialog.open) dialog.showModal();
+        if(s.busy) return;
+        const connectButton=(label,readOnly=false)=>button(label,()=>{
+            s.popup=root.open('about:blank','_blank','popup,width=530,height=700');
+            if(!s.popup) return show(s,'Cần cho phép cửa sổ bật lên để kết nối.');
+            s.popup.opener=null;
+            run(s,'connect',{readOnly});
+        });
+        const connect=connectButton('Kết nối Google',!!data.readOnly);
+        if(s.login) {
+            dialog.append(el('p',s.login.email?'Dùng '+s.login.email+' cho lịch riêng FlowHub, giờ Việt Nam. Chỉ xuất việc bạn chọn.':'Hoàn tất đăng nhập ở cửa sổ Google.'));
+            row(button('Hủy',()=>{s.login=null;show(s);}),s.login.email?
+                button('Xác nhận kết nối',()=>run(s,'confirm',s.login)):button('Kiểm tra cấp quyền',()=>run(s,'verify',s.login)));
+            return;
+        }
+        if(!data.connected) {
+            dialog.append(el('p','Cho phép FlowHub tạo và quản lý lịch riêng FlowHub trên Google, theo giờ Việt Nam. Chỉ chia sẻ tên và thời gian của việc bạn chọn. Mặc định dùng thông báo Google cho việc đã liên kết có giờ nhắc phù hợp.'));
+            row(connect,button('Kiểm tra kết nối',()=>run(s,'status')));
+            return;
+        }
+        if(data.paused) {
+            row(el('strong',data.email),button('Tiếp tục đồng bộ',()=>run(s,'resume')));
+            dialog.append(el('p','Đang tạm dừng. Lịch Google giữ các thông báo đã đặt. FlowHub có thể nhắc trùng.'));
+        } else {
+            row(el('strong',data.email),button('Tạm dừng',()=>{
+                if(confirm('Tạm dừng cả hai chiều? Các thông báo đã đặt trên Google có thể trùng với FlowHub.')) run(s,'pause');
+            }),button('Đồng bộ ngay',()=>run(s,'sync')));
+            dialog.append(el('p','FlowHub · UTC+7 · '+(data.last?'Lần cuối '+new Date(data.last).toLocaleString('vi-VN'):'Chưa hoàn tất đồng bộ')));
+            if(data.error) row(el('p',messages[data.error]||'Lỗi kết nối'),connect);
+            if(s.rangeError) dialog.append(el('p','Chưa đọc được các lần lặp hoặc lịch chỉ xem. Hãy đồng bộ lại.'));
+            if(!data.readOnly) {
+                dialog.append(el('p','Tùy chọn xem lịch khác cần thêm quyền đọc danh sách lịch và sự kiện. Không nhập các sự kiện này vào To-do.'));
+                row(connectButton('Cấp quyền xem lịch khác',true));
+            } else if(!s.sources) row(button('Chọn lịch chỉ xem',()=>run(s,'sources')));
+            else {
+                const source=el('select');
+                source.add(new Option('Chỉ lịch FlowHub',''));
+                for(const option of s.sources) source.add(new Option(option.summary,option.id));
+                source.value=s.source||'';
+                source.onchange=()=>{
+                    s.source=source.value;s.range=null;s.overlay=[];
+                    s.todo._render();
+                };
+                row(el('strong','Chỉ xem trong phiên này'),source);
+            }
+            const select=el('select');
+            for(const [key,name] of Object.entries(modes)) select.add(new Option(name,key));
+            select.value=data.mode;
+            select.setAttribute('aria-label','Nguồn thông báo');
+            select.onchange=()=>run(s,'mode',{mode:select.value});
+            row(el('strong','Nguồn thông báo'),select);
+            dialog.append(el('p',data.mode==='both'?'Có thể nhận hai thông báo.':data.mode==='off'?
+                'Tắt nhắc cho việc đã liên kết.':'Google nhắc trước và đúng giờ bắt đầu. Nhắc theo hạn khác giờ bắt đầu, nhắc lặp hoặc đã hoãn vẫn dùng FlowHub. Kiểm tra quyền thông báo trên thiết bị.'));
+            dialog.append(el('h3','Việc đã liên kết · '+data.links.length));
+            for(const l of data.links) {
+                const t=s.todo.tasks.find(t=>t.id===l.taskId);
+                const box=el('section');
+                box.append(el('strong',t?.text||'Không tìm thấy việc'),el('p',l.status==='ok'?'Đã đồng bộ':messages[l.status]||'Cần kiểm tra'));
+                if(l.status==='conflict') {
+                    const {here,there,etag}=l.conflict;
+                    for(const [choice,label,value] of [['local','FlowHub',here],['google','Google',there]]) {
+                        box.append(el('p',describe(value)),button('Giữ '+label,()=>run(s,'resolve',{taskId:l.taskId,choice,here,etag})));
+                    }
+                }
+                box.append(button('Gỡ liên kết',()=>{
+                    if(confirm('Giữ cả việc và sự kiện trên Google? Các nhắc đã đặt trên Google có thể tiếp tục.')) run(s,'unlink',{taskId:l.taskId});
+                }));
+                dialog.append(box);
+            }
+            dialog.append(el('h3','Chọn việc để đưa lên Google'));
+            const pick=el('select');pick.add(new Option('Chọn việc có đủ ngày bắt đầu và kết thúc',''));
+            for(const t of s.todo.tasks) if(!t.completed && preview(t) && !data.links.some(l=>l.taskId===t.id))
+                pick.add(new Option(t.text,t.id));
+            const info=el('p'),send=button('Xuất việc',()=>run(s,'export',{taskId:pick.value,preview:s.preview}));
+            send.disabled=true;
+            pick.onchange=()=>{
+                const task=s.todo.tasks.find(t=>t.id===pick.value);
+                s.preview=task && preview(task);
+                info.textContent=s.preview?describe(s.preview):'';
+                send.disabled=!s.preview;
+            };
+            row(pick,send);dialog.append(info);
+            dialog.append(el('h3','Sự kiện chưa liên kết · '+data.events.length));
+            for(const e of data.events) {
+                row(el('span',describe(e)),button('Tạo To-do',()=>{
+                    if(confirm('Tạo việc liên kết? Nhắc Google hiện có của sự kiện này sẽ tắt cho đến khi bạn bật nhắc trong To-do.'))
+                        run(s,'import',{eventId:e.id,etag:e.etag});
+                }),button('Ghép với việc đã chọn',()=>{
+                    if(!pick.value || !s.preview) return show(s,'Chọn việc có sẵn ở phía trên trước khi ghép.');
+                    if(confirm('Thay tên, giờ và thông báo Google bằng thông tin việc này?\n'+describe(s.preview)+'\n→ '+describe(e)))
+                        run(s,'link',{eventId:e.id,etag:e.etag,taskId:pick.value,preview:s.preview});
+                }));
+            }
+        }
+        const revoke=el('input');revoke.type='checkbox';
+        const label=el('label',' Thu hồi quyền Google');label.prepend(revoke);
+        row(label,button('Ngắt kết nối',()=>{
+            if(confirm('Giữ việc, lịch sử và sự kiện. FlowHub sẽ nhắc lại theo cài đặt cũ. Nhắc còn trên Google có thể trùng.')) run(s,'disconnect',{revoke:revoke.checked});
+        }));
+    }
+    open.onclick=()=>{if(current) {show(current);if(!current.busy && !current.login) run(current,'status');}};
+    root.__calendar={
+        account(user,todo) {
+            dialog.close();dialog.replaceChildren();
+            current=null;open.hidden=!user;
+            if(!user) return;
+            const s=current={user,todo,key:'flowhub_calendar_connected:'+user.uid,data:{}};
+            try { if(localStorage.getItem(s.key)) run(s,'status',{},true); } catch {}
+        },
+        muted(t) {
+            const s=current;
+            return !!(s?.data.connected && (s.data.mode==='off' || Date.now()-s.updated<180000) &&
+                s.data.links.some(l=>l.mute===signature(t) || (s.data.mode==='off' && l.taskId===t.id && l.status!=='missing')));
+        },
+        events(first,last){
+            if(!current?.data.connected || current.data.paused) return [];
+            if(first && last) range(current,first,last);
+            return [...current.data.events,...(current.overlay||[])];
+        },
+        show(){show(current);}
+    };
+    setInterval(()=>{if(current?.data.connected && !dialog.open && !document.hidden) run(current,'status',{},true);},60000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden && current?.data.connected) run(current,'status',{},true);});
+})(window);

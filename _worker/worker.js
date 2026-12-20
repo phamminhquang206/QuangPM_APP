@@ -174,9 +174,32 @@ async function api(request, env) {
     return { active:true };
 }
 
+// Server-to-server only. A calendar connection cannot register a device or grant push access.
+export async function calendarSchedule(request,env) {
+    const key=env.CALENDAR_PUSH_SECRET;
+    if(request.method!=='POST' || !key || key.length<32 || request.headers.get('Authorization')!=='Bearer '+key) throw 403;
+    const {uid,items,revision}=await request.json();
+    if(!allowed(env,uid) || !await env.DB.prepare('SELECT 1 FROM devices WHERE uid=? LIMIT 1').bind(uid).first())
+        return {active:false};
+    if(items===undefined) return {active:true};
+    if(!Array.isArray(items) || !/^\d{4}-.{24}Z:\d{4}-.{24}Z$/.test(revision)) throw 400;
+    const tasks=items.map(t=>({
+        lead:Number(t.leadMinutes||5),skipBefore:Number(t.stage||0)>=1,
+        text:t.text.slice(0,140),time:timestamp(t.datetime || (t.frequency!=='once'&&t.startDate) || t.endDate || t.startDate),
+        frequency:t.frequency||'once',until:timestamp(t.endDate,true)||null
+    })).filter(t=>Number.isFinite(t.time));
+    await env.DB.prepare('INSERT INTO schedules VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET revision=excluded.revision,tasks=excluded.tasks WHERE excluded.revision>revision')
+        .bind(uid,revision,JSON.stringify(tasks)).run();
+    return {active:true};
+}
+
 export default {
     scheduled(controller, env) { return tick(env); },
     async fetch(request,env) {
+        if(new URL(request.url).pathname==='/calendar') {
+            try { return Response.json(await calendarSchedule(request,env)); }
+            catch(error) { return new Response(null,{status:Number.isInteger(error)?error:500}); }
+        }
         if (request.headers.get('Origin') !== env.APP_ORIGIN) return new Response(null,{status:403});
         const headers = { 'Access-Control-Allow-Origin':env.APP_ORIGIN, 'Access-Control-Allow-Headers':'Authorization, Content-Type',
             'Access-Control-Allow-Methods':'POST, GET, OPTIONS', 'Cache-Control':'no-store' };

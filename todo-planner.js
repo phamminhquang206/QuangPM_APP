@@ -171,6 +171,7 @@
             }, 60000 - Date.now() % 60000);
             schedule();
             this.scope = 'all';
+            this.calendar = new window.CalendarViews(this);
             this.layouts = { all:'board', today:'list' };
             this.groups = { all:'topic', today:'status' };
             try {
@@ -199,6 +200,7 @@
             $('tp-search').value = '';
         }
         reset() {
+            this.calendar.reset();
             this.resetFilters();
             this.ready = false;
             this.uid = null;
@@ -228,6 +230,7 @@
                 ['Công việc','Tài chính','Học tập','Cá nhân'].map((name, color) => ({ id: 'topic-' + color, name, color }));
         }
         load(topics, uid) {
+            if (uid!==this.uid) this.calendar.load(uid);
             this.uid = uid;
             this.topics = this.normalizeTopics(topics);
             this.ready = true;
@@ -241,7 +244,7 @@
         render() {
             const wide = this.wide.matches;
             const daily = this.scope === 'today';
-            const view = wide ? this.view : 'list';
+            const view = wide || (!daily && this.view==='timeline') ? this.view : 'list';
             this.root.dataset.scope = this.scope;
             this.root.dataset.mode = view;
             this.root.classList.toggle('tp-small', !wide);
@@ -288,8 +291,8 @@
                 button.setAttribute('aria-pressed', String(this.scope === key));
                 return button;
             }));
-            $('tp-views').hidden = !wide;
-            $('tp-views').replaceChildren(...['board','timeline','list'].map(key => {
+            $('tp-views').hidden = !wide && daily;
+            $('tp-views').replaceChildren(...(wide ? ['board','timeline','list'] : ['timeline','list']).map(key => {
                 const label = { board:'Bảng thẻ', timeline:'Dòng thời gian', list:'Danh sách' }[key];
                 const button = btn('tp-view',label,() => choose(this.scope,key),icon(key),label);
                 button.dataset.view = key;
@@ -297,7 +300,9 @@
                 return button;
             }));
             $('tp-group-label').hidden = view !== 'board';
-            $('tp-period').hidden = daily || view !== 'timeline';
+            const calendarActive = !daily && view==='timeline';
+            $('tp-calendar').hidden = !calendarActive;
+            $('tp-period').hidden = !calendarActive || this.calendar.mode!=='gantt';
             const filter = $('tp-filter').value;
             $('tp-mobile-filters').replaceChildren(...['all','open','done'].map((key, i) => {
                 const b = btn('', ['Tất cả','Chưa xong','Hoàn thành'][i] + ' ' + [total,total-completed,completed][i], () => {
@@ -332,6 +337,10 @@
             }
             if (daily) {
                 this.plan = dayPlan(this.uid,freedom);
+                const googleToday=window.__calendar?.events(iso(today()),iso(today())).filter(e=>e.range.start.slice(0,10)<=iso(today()) &&
+                    e.range.end.slice(0,10)>=iso(today()) && e.text.toLocaleLowerCase().includes(q));
+                if(googleToday?.length) this.list.append(box('cal-google-today',...googleToday.map(e=>
+                    btn('tp-link','Google · '+e.text,()=>window.__calendar.show()))));
                 if (this.todayError) {
                     const error = box('tp-danger', this.todayError);
                     error.setAttribute('role','alert');
@@ -346,7 +355,11 @@
                 return;
             }
             if (view === 'board') this.board(filtered);
-            if (view === 'timeline') this.timeline(filtered);
+            if (view === 'timeline') {
+                this.calendar.render(filtered,q,filter);
+                if(this.calendar.mode==='gantt') this.timeline(filtered);
+                else return;
+            }
             if (view === 'list' && filtered.length) {
                 const personal=filtered.filter(t=>!t.activity);
                 if(personal.length) this.rows(personal, wide);
@@ -466,7 +479,7 @@
             this.list.append(groups.length ? board : box('tp-empty','Không có công việc phù hợp'));
         }
         // Time blocking is a local overlay. Never change a deadline, a habit rule or a quest record.
-        quickAdd(anchor, defaults = {}, range = null) {
+        quickAdd(anchor, defaults = {}, range = null, selectedDate = '') {
             const dialog = $('tp-quick');
             const input = (type, name, value='') => {
                 const field = el('input','');
@@ -479,7 +492,7 @@
             title.placeholder = 'Tên công việc';
             title.required = true;
             title.autofocus = true;
-            const date = input('date','Ngày',range || this.scope === 'today' ? iso(today()) : '');
+            const date = input('date','Ngày',selectedDate || (range || this.scope === 'today' ? iso(today()) : ''));
             const start = input('time','Bắt đầu',range ? hhmm(range.start) : '');
             const end = input('time','Kết thúc',range ? hhmm(range.end) : '');
             const length = el('span','tp-length');
@@ -1122,6 +1135,7 @@
             const jump = delta => {
                 this.origin = this.monthly ? (delta ? monthStart(start, delta) : today()) :
                     (delta ? start + delta * this.span : today() - (today()+3)%7);
+                this.calendar.anchor=delta?this.origin:today();
                 this.render();
                 this.list.scrollLeft = 0;
             };

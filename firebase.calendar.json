@@ -1,0 +1,1 @@
+{"functions":[{"source":"_calendar","codebase":"calendar","ignore":["node_modules",".env*",".secret*","*.test.js","*credentials*.json"]}]}

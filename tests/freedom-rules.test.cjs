@@ -36,6 +36,10 @@ test('Firestore grants access to the two listed verified accounts and isolates t
     const second = token('second', emails[1]);
     const other = token('other', 'other@example.test');
     const unverified = token('first', emails[0], false);
+    for (const path of ['/calendarPrivate/first','/calendarSessions/first']) {
+        await expect(403,path,first);
+        await expect(403,path,first,{active:{booleanValue:true}});
+    }
     const plan = { planJson: { stringValue: '{}' } };
     const progress = { note: { stringValue: 'test' } };
     for (const [uid, auth] of [['first', first], ['second', second]]) {

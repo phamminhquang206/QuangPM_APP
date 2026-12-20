@@ -447,6 +447,17 @@
             return ['read','write'].includes(mode) ? mode : 'off';
         }
 
+        plannerCalendar(uid) {
+            if (!this.workspace || this.uid!==uid || !this.loaded || !this.plan || !this.inToday || this.plannerMode()==='off') return null;
+            const workspace=this.workspace;
+            return day => {
+                if (workspace!==this.workspace || !this.inToday || !this.loaded) return [];
+                const record=this.records.days.get(day);
+                if (!record && day<today()) return [];
+                return dailyQuests(this.plan,day,record||{}).filter(q=>!q.off);
+            };
+        }
+
         plannerToday(uid) {
             if (!this.inToday || this.plannerMode() === 'off') return null;
             const current = this.assistantToday(uid);

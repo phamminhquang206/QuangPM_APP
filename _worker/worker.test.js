@@ -18,6 +18,24 @@ function database() {
         batch:statements=>statements.map(s=>s.run())
     };
 }
+test('Calendar refresh requires server credentials, an existing device and monotonically increasing revision',async()=>{
+    const key='a'.repeat(40),DB=database(),env={CALENDAR_PUSH_SECRET:key,DB,ALLOWED_UIDS:'one'};
+    const send=(uid,secret=key,items=[],s=0)=>worker.fetch(new Request('https://worker.test/calendar',{
+        method:'POST',headers:{Authorization:'Bearer '+secret},body:JSON.stringify({uid,items,
+            revision:'2028-01-01T00:00:00.000000000Z:2028-01-01T00:00:0'+s+'.000000000Z'})
+    }),env);
+    assert.equal((await send('one','bad')).status,403);
+    assert.equal((await (await send('one')).json()).active,false);
+    await DB.prepare('INSERT INTO devices(endpoint,uid,subscription,cursor_ms) VALUES(?,?,?,?)').bind('x','one','{}',0).run();
+    assert.equal((await (await send('two')).json()).active,false);
+    const items=[{text:'Reminder',datetime:'2028-01-01T09:00',frequency:'once'}];
+    assert.equal((await send('one',key,items)).status,200);
+    const get=async()=>JSON.parse((await DB.prepare('SELECT tasks FROM schedules WHERE uid=?').bind('one').first()).tasks);
+    assert.equal((await get())[0].time,Date.parse('2028-01-01T02:00Z'));
+    await send('one',key,[],1);
+    await send('one',key,items);
+    assert.deepEqual(await get(),[]);
+});
 const m = 60000, day = 1440*m;
 const time = Date.parse('2026-12-20T02:00:00Z');
 const todo = {text:'Báo cáo',time,frequency:'once'};

@@ -5,25 +5,30 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v121'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v125'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css?v=2.47',
   './flow-sync.js?v=2',
-  './app.js?v=2.47',
   './note-tools.js?v=5',
   './note-tools.css?v=4',
+  './app.js?v=2.49',
   './todo-push.js',
   './push-config.js',
   './todo-planner.css?v=6',
-  './todo-planner.js?v=6',
+  './calendar.css?v=2',
+  './calendar-core.js?v=1',
+  './calendar-views.js?v=2',
+  './calendar-config.js?v=1',
+  './calendar-client.js?v=1',
+  './todo-planner.js?v=8',
   './activity-core.js?v=2',
   './activity-store.js?v=1',
   './activities.js?v=2',
   './activities.css?v=2',
   './freedom.css?v=6',
-  './freedom.js?v=9',
+  './freedom.js?v=10',
   './freedom-dawn.svg',
   './freedom-summit.svg',
   './focus-room.css?v=10',
@@ -97,7 +102,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const assetUrl = new URL(event.request.url);
-  if (assetUrl.hostname.endsWith('.workers.dev')) return;
+  if (event.request.headers.has('Authorization') || assetUrl.hostname.endsWith('.cloudfunctions.net') || assetUrl.hostname.endsWith('.workers.dev')) return;
   if (event.request.mode === 'navigate') assetUrl.search = '';
   if (PRECACHED_URLS.has(assetUrl.href)) {
     // Keep the open app on the same build until the waiting worker takes over.
