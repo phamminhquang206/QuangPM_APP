@@ -42,7 +42,35 @@
         }
         return rows;
     }
+    const validTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    // One account-local overlay for all views. Keep the original task and rule dates intact.
+    function dayPlan(uid, freedom) {
+        const date = iso(today());
+        const storageKey = 'flowhub_day_plan:' + uid;
+        const read = () => {
+            const plan = JSON.parse(localStorage.getItem(storageKey) || 'null');
+            return plan?.date === date ? new Map(plan.slots) : new Map();
+        };
+        let slots;
+        try { slots = read(); } catch { slots = new Map(); }
+        const key = t => t.activity ? 'habit:'+t.activity.id : t.quest ? 'quest:'+freedom.day+':'+t.quest.index : 'task:'+t.id;
+        const time = t => {
+            if (slots.has(key(t))) return slots.get(key(t));
+            if (t.activity) return t.rule.reminder;
+            for (const value of [t.startDate,t.endDate]) {
+                if (value?.startsWith(date+'T') && !['00:00','23:59'].includes(value.slice(11,16))) return value.slice(11,16);
+            }
+            return '';
+        };
+        const write = (t,value) => {
+            const next = read();
+            next.set(key(t),value);
+            localStorage.setItem(storageKey,JSON.stringify({date,slots:[...next]}));
+        };
+        return { date, time, write, scheduled:t => slots.get(key(t)) };
+    }
     const icons = {
+        clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 6v6l4 2',
         board: 'M3 4h18v16H3zM9 4v16M15 4v16',
         timeline: 'M3 3v18h18M7 6h8m-5 5h11M7 16h6',
         list: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
@@ -117,7 +145,7 @@
             this.wide.addEventListener('change', () => this.render());
             $('tab-todo').addEventListener('click', () => this.refreshToday());
             this.refreshToday = () => {
-                if (this.view === 'today' && this.ready) this.render();
+                if (this.scope === 'today' && this.ready && !this.drag && !this.draggingTime) this.render();
             };
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) this.refreshToday();
@@ -128,14 +156,22 @@
                 schedule();
             }, 60000 - Date.now() % 60000);
             schedule();
-            this.view = 'board';
+            this.scope = 'all';
+            this.layouts = { all:'board', today:'list' };
+            this.groups = { all:'topic', today:'status' };
             try {
                 const pref = localStorage.getItem('flowhub_todo_view');
-                if (['board','timeline','list','today'].includes(pref)) this.view = pref;
+                if (pref === 'today') this.scope = 'today';
+                for (const scope of ['all','today']) {
+                    const layout = localStorage.getItem('flowhub_layout_' + scope) || (scope === 'all' && pref);
+                    if (['board','timeline','list'].includes(layout)) this.layouts[scope] = layout;
+                }
             } catch { /* Storage is optional. */ }
+            this.view = this.layouts[this.scope];
+            $('tp-group').value = this.groups[this.scope];
             this.span = 14;
             this.origin = today() - (today() + 3) % 7;
-            $('btn-add-todo').onclick = () => app.openDateModal();
+            $('btn-add-todo').onclick = () => app.openDateModal(null, this.scope === 'today' ? {endDate:iso(today())} : {});
             $('tp-search').oninput = $('tp-filter').onchange = $('tp-group').onchange = () => this.render();
             $('tp-delete').onclick = () => {
                 const id = app.editingDateTaskId;
@@ -151,6 +187,13 @@
         reset() {
             this.resetFilters();
             this.ready = false;
+            this.uid = null;
+            this.dayScroll = null;
+            this.draggingTime = false;
+            this.showFinished = false;
+            $('tp-slot').close();
+            $('tp-slot').replaceChildren();
+            this.plan = null;
             this.failed = false;
             this.drag = null;
             this.draft = null;
@@ -168,7 +211,8 @@
             return Array.isArray(topics) ? topics :
                 ['Công việc','Tài chính','Học tập','Cá nhân'].map((name, color) => ({ id: 'topic-' + color, name, color }));
         }
-        load(topics) {
+        load(topics, uid) {
+            this.uid = uid;
             this.topics = this.normalizeTopics(topics);
             this.ready = true;
             $('btn-add-todo').disabled = false;
@@ -180,22 +224,25 @@
         }
         render() {
             const wide = this.wide.matches;
-            const view = wide || this.view === 'today' ? this.view : 'list';
+            const daily = this.scope === 'today';
+            const view = wide ? this.view : 'list';
+            this.root.dataset.scope = this.scope;
             this.root.dataset.mode = view;
             this.root.classList.toggle('tp-small', !wide);
-            const freedom = view === 'today' && this.ready ? this.getFreedom?.() : null;
+            const freedom = daily && this.ready ? this.getFreedom?.() : null;
             const activities = window.__activities;
-            let tasks = view === 'today' ? todayRows(this.app.tasks, freedom, iso(today()), t => this.app._getTaskTargetMs(t)) : this.app.tasks;
+            let tasks = daily ? todayRows(this.app.tasks, freedom, iso(today()), t => this.app._getTaskTargetMs(t)) : this.app.tasks;
             if (activities) {
-                activities.pick.hidden = view !== 'list';
-                activities.destination.hidden = view !== 'list' || activities.destination.options.length<=1;
-                if (view === 'list') {
+                const showFilters = !daily && view === 'list';
+                activities.pick.hidden = !showFilters;
+                activities.destination.hidden = !showFilters || activities.destination.options.length<=1;
+                if (showFilters) {
                     const {pick,destination,store} = activities;
                     tasks = ['all','task'].includes(pick.value) ? tasks.filter(t=>!destination.value ||
                         store.link('task_'+t.id)?.target===destination.value) : [];
                 }
-                if (this.ready && (view === 'today' || view === 'list')) {
-                    const extra = activities.rows(view,freedom);
+                if (this.ready && (daily || showFilters)) {
+                    const extra = activities.rows(daily ? 'today' : view,freedom);
                     const represented = new Set(extra.map(t=>t.linkedQuest).filter(Boolean));
                     tasks = tasks.filter(t=>!represented.has(t.quest)).concat(extra);
                 }
@@ -204,21 +251,37 @@
             const completed = tasks.filter(t => t.completed).length;
             $('tp-summary').textContent = completed + '/' + total + ' hoàn thành';
             $('tp-progress').value = completed / (total || 1);
-            const views = wide ? ['board','timeline','list','today'] : ['list','today'];
-            $('tp-views').replaceChildren(...views.map(key => {
-                const label = { board:'Bảng thẻ', timeline:'Dòng thời gian', list:'Danh sách', today:'Hôm nay' }[key];
-                const button = btn('tp-view', label, () => {
-                    if (view !== key && (view === 'today' || key === 'today')) this.resetFilters();
-                    this.view = key;
-                    try { localStorage.setItem('flowhub_todo_view', key); } catch { /* Optional. */ }
-                    this.render();
-                }, icon(key === 'today' ? 'date' : key), label);
+            const dateLabel = $('tp-date-label');
+            dateLabel.hidden = !daily;
+            dateLabel.textContent = new Date().toLocaleDateString('vi-VN', {weekday:'long',day:'numeric',month:'long'});
+            const choose = (scope, layout) => {
+                this.groups[this.scope] = $('tp-group').value;
+                if (this.scope !== scope) this.resetFilters();
+                this.scope = scope;
+                this.view = this.layouts[scope] = layout;
+                $('tp-group').value = this.groups[scope];
+                try {
+                    localStorage.setItem('flowhub_todo_view',scope === 'today' ? scope : layout);
+                    localStorage.setItem('flowhub_layout_' + scope,layout);
+                } catch { /* Optional. */ }
+                this.render();
+            };
+            $('tp-scope').replaceChildren(...['today','all'].map(key => {
+                const button = btn('',key === 'today' ? 'Hôm nay' : 'Tất cả',() => choose(key,this.layouts[key]));
+                button.dataset.scope = key;
+                button.setAttribute('aria-pressed', String(this.scope === key));
+                return button;
+            }));
+            $('tp-views').hidden = !wide;
+            $('tp-views').replaceChildren(...['board','timeline','list'].map(key => {
+                const label = { board:'Bảng thẻ', timeline:'Dòng thời gian', list:'Danh sách' }[key];
+                const button = btn('tp-view',label,() => choose(this.scope,key),icon(key),label);
                 button.dataset.view = key;
                 button.setAttribute('aria-pressed', String(view === key));
                 return button;
             }));
             $('tp-group-label').hidden = view !== 'board';
-            $('tp-period').hidden = view !== 'timeline';
+            $('tp-period').hidden = daily || view !== 'timeline';
             const filter = $('tp-filter').value;
             $('tp-mobile-filters').replaceChildren(...['all','open','done'].map((key, i) => {
                 const b = btn('', ['Tất cả','Chưa xong','Hoàn thành'][i] + ' ' + [total,total-completed,completed][i], () => {
@@ -237,14 +300,36 @@
                 return filter === 'all' || status(t).id === filter;
             });
             const left = this.list.scrollLeft;
+            const clock = this.list.querySelector('.tp-clock');
+            const rail = this.list.querySelector('.tp-rail');
+            if (clock?.clientHeight && clock.dataset.date === iso(today())) {
+                this.dayScroll = clock.scrollTop;
+                this.railScroll = rail.scrollTop;
+            } else if (!clock || clock.dataset.date !== iso(today())) {
+                this.dayScroll = this.railScroll = null;
+            }
             this.list.replaceChildren();
             if (!this.ready) {
                 this.list.append(this.failed ? btn('tp-link','Không tải được công việc. Thử lại', () => this.app._loadTasks()) :
                     box('tp-empty', 'Đang tải công việc…'));
                 return;
             }
+            if (daily) {
+                this.plan = dayPlan(this.uid,freedom);
+                if (this.todayError) {
+                    const error = box('tp-danger', this.todayError);
+                    error.setAttribute('role','alert');
+                    this.list.append(error);
+                }
+                if (view === 'board') this.dayBoard(filtered, freedom);
+                if (view === 'timeline') this.dayTimeline(filtered, freedom);
+                if (view === 'list') this.agenda(filtered, freedom);
+                if (!filtered.length && view === 'list') this.list.append(box('tp-empty',total ?
+                    'Không có công việc phù hợp' : 'Hôm nay chưa có việc đến hạn.'));
+                this.list.scrollLeft = left;
+                return;
+            }
             if (view === 'board') this.board(filtered);
-            if (view === 'today') this.agenda(filtered, freedom);
             if (view === 'timeline') this.timeline(filtered);
             if (view === 'list' && filtered.length) {
                 const personal=filtered.filter(t=>!t.activity);
@@ -253,7 +338,7 @@
                 if(recurring.length) this.list.append(box('tp-day-group',...recurring.map(t=>activities.activityRow(t))));
             }
             if (!filtered.length && view !== 'board') this.list.append(box('tp-empty', total ? 'Không có công việc phù hợp' :
-                view === 'today' ? 'Hôm nay chưa có việc đến hạn.' : 'Chưa có công việc. Chọn ＋ Thêm để bắt đầu.'));
+                'Chưa có công việc. Chọn ＋ Thêm để bắt đầu.'));
             this.list.scrollLeft = left;
         }
         agenda(tasks, freedom) {
@@ -263,52 +348,215 @@
                 groups.get(group).push(t);
             }
             const agenda = box('tp-agenda');
-            if (this.todayError) {
-                const error = box('tp-danger', this.todayError);
-                error.setAttribute('role','alert');
-                agenda.append(error);
-            }
+            let color = 0;
             for (const [title, items] of groups) {
+                const tone = [4,0,2,3,2][color++];
                 if (!items.length) continue;
-                const section = el('section','tp-day-group',el('h3','',title,el('span','',String(items.length))));
-                for (const t of items) {
-                    if (t.activity) {
-                        section.append(window.__activities.activityRow(t));
-                        continue;
-                    }
-                    const quest = t.quest;
-                    const key = quest ? 'quest:' + freedom.day + ':' + quest.index : 'personal';
-                    const pending = this.savingToday;
-                    const tick = check(t, async () => {
-                        if (pending !== this.savingToday || pending.has(key)) return;
-                        pending.add(key);
-                        tick.disabled = true;
-                        this.todayError = '';
-                        if (!quest) this.list.querySelectorAll('.tp-day-row:not([data-quest]) .tp-check')
-                            .forEach(button => { button.disabled = true; });
-                        try {
-                            const saved = quest ? await freedom.setDone(quest.index, !t.completed) :
-                                await this.app.setTodayStatus(t);
-                            if (!saved) throw new Error('Not saved');
-                        } catch {
-                            if (pending === this.savingToday) this.todayError = 'Chưa lưu được thay đổi. Kiểm tra kết nối và thử lại.';
-                        } finally {
-                            pending.delete(key);
-                            if (pending === this.savingToday) this.refreshToday();
-                        }
-                    });
-                    tick.disabled = pending.has(key) || !!(quest && freedom.readOnly);
-                    if (quest && freedom.readOnly) tick.title = 'Mở Freedom để cập nhật';
-                    const name = btn('tp-name', t.text, quest ? freedom.open : () => this.app.openDateModal(t.id));
-                    const meta = quest ? box('tp-meta',tag({name:'Freedom',color:2}),el('span','tp-date','+' + quest.xp + ' XP')) :
-                        box('tp-meta',tag(this.topic(t)),deadline(t));
-                    const row = box('tp-day-row' + (t.completed ? ' is-done' : ''),tick,name,meta);
-                    if (quest) row.dataset.quest = quest.index;
-                    section.append(row);
-                }
+                const section = colored(el('section','tp-day-group',el('h3','',title,el('span','',String(items.length)))),{color:tone});
+                for (const t of items) section.append(this.dayRow(t,freedom));
                 agenda.append(section);
             }
             this.list.append(agenda);
+        }
+        dayRow(t, freedom) {
+            const row = this.sourceRow(t,freedom);
+            const slot = this.plan.scheduled(t);
+            if (validTime(slot) && this.root.dataset.mode !== 'timeline') {
+                const label = el('span','tp-date today',icon('clock'),slot);
+                label.title = 'Giờ đã xếp hôm nay trên máy này';
+                if (t.activity) row.append(label);
+                else row.querySelector('.tp-meta').prepend(label);
+            }
+            return row;
+        }
+        sourceRow(t, freedom) {
+            if (t.activity) {
+                const row = window.__activities.activityRow(t);
+                row.append(tag({name:t.rule.kind === 'repeat' ? 'Việc lặp' : 'Thói quen', color:2}));
+                if (t.completed) row.classList.add('is-done');
+                return row;
+            }
+            const quest = t.quest;
+            const key = quest ? 'quest:' + freedom.day + ':' + quest.index : 'personal';
+            const pending = this.savingToday;
+            const tick = check(t, async () => {
+                if (pending !== this.savingToday || pending.has(key)) return;
+                pending.add(key);
+                tick.disabled = true;
+                this.todayError = '';
+                if (!quest) this.list.querySelectorAll('.tp-day-row:not([data-quest]) .tp-check')
+                    .forEach(button => { button.disabled = true; });
+                try {
+                    const saved = quest ? await freedom.setDone(quest.index, !t.completed) :
+                        await this.app.setTodayStatus(t);
+                    if (!saved) throw new Error('Not saved');
+                } catch {
+                    if (pending === this.savingToday) this.todayError = 'Chưa lưu được thay đổi. Kiểm tra kết nối và thử lại.';
+                } finally {
+                    pending.delete(key);
+                    if (pending === this.savingToday) this.refreshToday();
+                }
+            });
+            tick.disabled = pending.has(key) || !!(quest && freedom.readOnly);
+            if (quest && freedom.readOnly) tick.title = 'Mở Freedom để cập nhật';
+            const name = btn('tp-name', t.text, quest ? freedom.open : () => this.app.openDateModal(t.id));
+            const meta = box('tp-meta');
+            if (quest) meta.append(el('span','tp-date','+' + quest.xp + ' XP'),tag({name:'Freedom',color:3}));
+            else {
+                meta.append(deadline(t));
+                if (subs(t).length) meta.append(box('tp-ratio',icon('child'),done(t)+'/'+subs(t).length),meter(t));
+                meta.append(tag({name:'To-do',color:0}));
+                if (!t.completed && window.__activities) meta.append(btn('tp-focus','Tập trung vào '+t.text,
+                    () => window.__activities.begin('task_'+t.id),'▶ Focus'));
+            }
+            const row = box('tp-day-row' + (t.completed ? ' is-done' : ''),tick,name,meta);
+            if (quest) row.dataset.quest = quest.index;
+            return row;
+        }
+        dayBoard(tasks, freedom) {
+            const byTopic = $('tp-group').value === 'topic';
+            const habits = {name:'Thói quen & việc lặp',color:2};
+            const quests = {name:'Freedom',color:3};
+            const group = t => byTopic ? (t.activity ? habits : t.quest ? quests : this.topic(t)) : status(t);
+            const groups = byTopic ? [inbox,...this.topics,habits,quests].filter(g => tasks.some(t => group(t) === g)) : states;
+            const board = box('tp-board');
+            for (const g of groups) {
+                const items = tasks.filter(t => group(t) === g);
+                const lane = colored(box('tp-lane',box('tp-lane-head',el('strong','',g.name),
+                    el('span','tp-count',String(items.length)))),g);
+                for (const t of items) {
+                    const card = box('tp-card',this.dayRow(t,freedom));
+                    // Only genuine To-do items have editable status and topic fields.
+                    if (!t.quest && !t.activity) {
+                        card.draggable = true;
+                        card.ondragstart = e => {
+                            this.drag = t;
+                            e.dataTransfer.setData('text/plain',t.id);
+                        };
+                        card.ondragend = () => {
+                            this.drag = null;
+                            board.querySelectorAll('.over').forEach(n => n.classList.remove('over'));
+                        };
+                    }
+                    lane.append(card);
+                }
+                if (g !== habits && g !== quests) {
+                    const defaults = byTopic ? {topicId:g.id} : {inProgress:g.id==='doing',completed:g.id==='done'};
+                    lane.append(btn('tp-new','＋ Thêm việc',() => this.app.openDateModal(null,{...defaults,endDate:iso(today())})));
+                    this.enableDrop(lane,byTopic,g);
+                }
+                board.append(lane);
+            }
+            this.list.append(groups.length ? board : box('tp-empty','Không có công việc phù hợp'));
+        }
+        // Time blocking is a local overlay. Never change a deadline, a habit rule or a quest record.
+        dayTimeline(tasks, freedom) {
+            const {date,time,write} = this.plan;
+            const generation = this.savingToday;
+            const save = (t,value) => {
+                if (!this.uid || generation !== this.savingToday || date !== iso(today())) return this.refreshToday();
+                try {
+                    write(t,value);
+                    this.todayError = '';
+                } catch {
+                    this.todayError = 'Không lưu được giờ trên máy này. Kiểm tra quyền lưu trữ của trình duyệt.';
+                }
+                this.refreshToday();
+                if (!this.todayError && value) {
+                    const target = this.list.querySelector('.tp-clock')?.children[Number(value.slice(0,2))];
+                    target?.scrollIntoView({block:'nearest'});
+                }
+            };
+            const edit = t => {
+                const dialog = $('tp-slot');
+                const input = el('input','');
+                input.type = 'time';
+                input.required = true;
+                input.value = validTime(time(t)) ? time(t) : '09:00';
+                const actions = box('tp-between',btn('tp-link','Hủy',() => dialog.close()));
+                if (validTime(time(t))) actions.append(btn('tp-link','Bỏ giờ',() => { dialog.close(); save(t,''); }));
+                const submit = el('button','add-btn','Lưu giờ');
+                submit.type = 'submit';
+                actions.append(submit);
+                const form = el('form','',el('h3','',t.text),el('label','','Giờ bắt đầu hôm nay',input),
+                    el('small','','Chỉ lưu trên máy này. Hạn gốc và lịch lặp được giữ nguyên.'),actions);
+                form.onsubmit = e => { e.preventDefault(); dialog.close(); save(t,input.value); };
+                dialog.replaceChildren(form);
+                dialog.showModal();
+                input.focus();
+            };
+            let moving = null;
+            const block = t => {
+                const when = time(t);
+                const label = validTime(when) ? when : 'Xếp giờ';
+                const card = colored(box('tp-block',btn('tp-hour-btn',label+' · '+t.text,() => edit(t),icon('date'),label),
+                    this.dayRow(t,freedom)),{color:t.activity ? 2 : t.quest ? 3 : t.inProgress ? 0 : 1});
+                card.draggable = true;
+                card.ondragstart = e => {
+                    moving = t;
+                    this.draggingTime = true;
+                    e.dataTransfer.setData('text/plain',t.text);
+                };
+                card.ondragend = () => {
+                    moving = null;
+                    this.draggingTime = false;
+                    this.list.querySelectorAll('.over').forEach(n => n.classList.remove('over'));
+                };
+                return card;
+            };
+            const drop = (node,when) => {
+                node.ondragover = e => {
+                    if (!moving) return;
+                    e.preventDefault();
+                    node.classList.add('over');
+                };
+                node.ondragleave = e => { if (!node.contains(e.relatedTarget)) node.classList.remove('over'); };
+                node.ondrop = e => {
+                    if (!moving) return;
+                    e.preventDefault();
+                    this.draggingTime = false;
+                    save(moving,when);
+                };
+            };
+            const open = tasks.filter(t => !t.completed);
+            const loose = open.filter(t => !validTime(time(t)));
+            const finished = tasks.filter(t => t.completed);
+            const tray = box('tp-tray',el('h3','', 'Chưa xếp giờ ',el('span','tp-count',String(loose.length))),
+                ...loose.map(block),el('small','','Kéo thẻ vào lịch hoặc chọn giờ trên thẻ. Giờ xếp chỉ lưu trên máy này.'));
+            drop(tray,'');
+            const complete = el('details','tp-complete',el('summary','','✓ Đã hoàn thành · '+finished.length),
+                ...finished.map(t => this.dayRow(t,freedom)));
+            complete.open = !!this.showFinished;
+            complete.ontoggle = () => { if (complete.isConnected) this.showFinished = complete.open; };
+            const clock = box('tp-clock');
+            clock.dataset.date = date;
+            clock.tabIndex = 0;
+            clock.setAttribute('aria-label','Lịch hôm nay');
+            const now = new Date();
+            const pad = n => String(n).padStart(2,'0');
+            const planned = open.filter(t => validTime(time(t))).sort((a,b) => time(a).localeCompare(time(b)));
+            for (let h=0; h<24; h++) {
+                const label = pad(h)+':00';
+                const events = box('tp-events');
+                const hour = box('tp-hour',el('time','',label),events);
+                for (const t of planned.filter(t => time(t).startsWith(pad(h)))) {
+                    const event = block(t);
+                    if (!events.childElementCount) event.style.marginTop = Number(time(t).slice(3))/60*90+'px';
+                    events.append(event);
+                }
+                if (h === now.getHours()) {
+                    const marker = el('span','tp-now',pad(h)+':'+pad(now.getMinutes()));
+                    marker.style.top = now.getMinutes()/60*100+'%';
+                    hour.append(marker);
+                }
+                drop(hour,label);
+                clock.append(hour);
+            }
+            const rail = box('tp-rail',tray,complete);
+            this.list.append(box('tp-day-plan',rail,clock));
+            rail.scrollTop = this.railScroll || 0;
+            const initial = planned.length ? Number(time(planned[0]).slice(0,2)) : now.getHours();
+            clock.scrollTop = this.dayScroll ?? clock.children[Math.max(0,initial-1)].offsetTop;
         }
         board(tasks) {
             const byTopic = $('tp-group').value === 'topic';
@@ -375,21 +623,24 @@
                     }));
                     if (shown) finished.forEach(add);
                 }
-                lane.ondragover = e => { if (this.drag) { e.preventDefault(); lane.classList.add('over'); } };
-                lane.ondragleave = e => { if (!lane.contains(e.relatedTarget)) lane.classList.remove('over'); };
-                lane.ondrop = e => {
-                    e.preventDefault();
-                    if (!this.drag) return;
-                    if (byTopic) this.drag.topicId = g.id;
-                    else this.app.setStatus(this.drag, g.id);
-                    this.drag = null;
-                    this.save();
-                    this.app._scheduleNextTimer();
-                };
+                this.enableDrop(lane,byTopic,g);
                 board.append(lane);
             }
             this.list.append(board);
             if (byTopic) this.list.append(btn('tp-link','＋ Thêm chủ đề', () => this.editTopic()));
+        }
+        enableDrop(lane,byTopic,g) {
+            lane.ondragover = e => { if (this.drag) { e.preventDefault(); lane.classList.add('over'); } };
+            lane.ondragleave = e => { if (!lane.contains(e.relatedTarget)) lane.classList.remove('over'); };
+            lane.ondrop = e => {
+                e.preventDefault();
+                if (!this.app.tasks.includes(this.drag)) return;
+                if (byTopic) this.drag.topicId = g.id;
+                else this.app.setStatus(this.drag, g.id);
+                this.drag = null;
+                this.save();
+                this.app._scheduleNextTimer();
+            };
         }
         editTopic(topic) {
             const dialog = $('tp-topic-dialog');

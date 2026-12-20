@@ -2284,7 +2284,7 @@
                 this.tasks = data.items;
                 this.savedStates=new Map(this.tasks.map(t=>[t.id,!!t.completed]));
                 window.__activities?.tasksLoaded();
-                this.planner.load(data.topics);
+                this.planner.load(data.topics, user.uid);
                 this._render();
                 if (key) {
                     const field = Array.from(this.planner.list.querySelectorAll('input')).find(n => n.dataset.editKey === key);

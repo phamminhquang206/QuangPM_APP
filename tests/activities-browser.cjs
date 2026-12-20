@@ -52,8 +52,13 @@ module.exports=async function({evaluate,resize,read}) {
     })()`),true,'Focus selection scoped to the current account');
     assert.equal(await evaluate(`(async()=>{
         await settled();
-        tc('#tp-views [data-view=today]');
+        tc('#tp-scope [data-scope=today]');
         if(!tq('.act-entry') || habits.store.link(habitSource)?.xp!==20) return false;
+        const total = tq('#tp-summary').textContent;
+        for (const view of ['board','timeline','list']) {
+            tc('#tp-views [data-view='+view+']');
+            if (!tq('.act-entry') || !tq('[data-quest]') || total!==tq('#tp-summary').textContent) return false;
+        }
         const session={id:'test-a',minutes:25,endsAt:Date.now(),activity:{source:habitSource}};
         await habits.finishFocus('allowed',session);
         await habits.finishFocus('allowed',session);
@@ -86,6 +91,10 @@ module.exports=async function({evaluate,resize,read}) {
         const target=freedom.assistantToday('allowed').tasks.find(q=>!q.done);
         const fresh=await s.saveTemplate(null,{title:'Test',kind:'check',from:currentDay,target:1,schedule:'daily',unit:'lần'});
         await s.bind('habit_'+fresh.id,'Test','quest_'+target.index,0,currentDay);
+        for (const view of ['board','timeline','list']) {
+            tc('#tp-views [data-view='+view+']');
+            if (tq('[data-quest="'+target.index+'"]') || !tq('.act-entry')) return false;
+        }
         await s.record(fresh.id,currentDay,{type:'check',checked:true});
         if(freedom.assistantToday('allowed').points!==oldScore+target.xp) return false;
         await s.record(fresh.id,currentDay,{type:'check',checked:false});
@@ -124,7 +133,7 @@ module.exports=async function({evaluate,resize,read}) {
         clearInterval(habits.watch);
         window.__activities=null;
         todo.planner.getFreedom=()=>freedom.plannerToday('allowed');
-        tc('#tp-views [data-view=list]');
+        tc('#tp-scope [data-scope=all]');
         return empty && privateOnly;
     })()`),true,'Account swap clears activity details and permissions');
     console.log('Activity browser checks passed.');

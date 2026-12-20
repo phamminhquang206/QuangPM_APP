@@ -32,6 +32,12 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
             for(const f of ['_startScheduler','_scheduleNextTimer','_syncRemindersToWorker','_checkReminders','_notifyDateSet']) TodoList.prototype[f]=()=>{};
             return new TodoList();
         })();
+        // The isolated about:blank test page has no persistent storage.
+        var localPlan = new Map();
+        var previousStorage = Object.getOwnPropertyDescriptor(window,'localStorage');
+        Object.defineProperty(window,'localStorage',{configurable:true,value:{
+            getItem:k=>localPlan.get(k)??null,setItem:(k,v)=>localPlan.set(k,v),removeItem:k=>localPlan.delete(k)
+        }});
         var tq = selector=>document.querySelector(selector);
         var tc = selector=>tq(selector).click();
         tc('#tab-todo');
@@ -150,7 +156,7 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
     for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900]]) {
         await resize(width,height);
         assert.equal(await evaluate(`tq('#todo-section').scrollWidth<=tq('#todo-section').clientWidth+1 &&
-            tq('#tp-views [data-view=today]').offsetWidth > 0`),true,'Responsive Todo at '+width);
+            tq('#tp-scope [data-scope=today]').offsetWidth > 0`),true,'Responsive Todo at '+width);
     }
     assert.equal(await evaluate(`(async () => {
         todo.openDateModal('0');
@@ -171,11 +177,32 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         todo.planner.getFreedom = () => freedom.plannerToday('allowed');
         const original = JSON.stringify(todo.tasks);
         const history = JSON.stringify([...store]);
-        tc('#tp-views [data-view=today]');
+        tc('#tp-scope [data-scope=today]');
         if (history !== JSON.stringify([...store]) || !tq('[data-quest="0"]')) return false;
         const source = freedom.assistantToday('allowed');
         const count = document.querySelectorAll('[data-quest]').length;
         if (count !== source.tasks.length || source.tasks[0].done !== true) return false;
+        tc('#tp-views [data-view=board]');
+        if (document.querySelectorAll('.tp-lane').length!==3 || tq('[data-quest]').closest('.tp-card').draggable) return false;
+        tc('#tp-views [data-view=timeline]');
+        if (document.querySelectorAll('.tp-hour').length!==24 || !tq('[data-quest]')) return false;
+        const card = tq('.tp-tray .tp-block');
+        const name = card.querySelector('.tp-name').textContent;
+        card.ondragstart({dataTransfer:new DataTransfer()});
+        tq('.tp-clock').children[10].ondrop({preventDefault(){}});
+        const event = tq('.tp-clock .tp-block');
+        if (event.querySelector('.tp-name').textContent!==name) return false;
+        tc('.tp-clock .tp-hour-btn');
+        tq('#tp-slot input').value='11:15';
+        tq('#tp-slot form').requestSubmit();
+        tc('#tp-scope [data-scope=all]');
+        if (tq('[data-quest]') || tq('.tp-clock')) return false;
+        tc('#tp-scope [data-scope=today]');
+        if (tq('.tp-clock .tp-hour-btn').textContent!=='11:15') return false;
+        tc('#tp-views [data-view=board]');
+        if (!tq('.tp-board').textContent.includes('11:15')) return false;
+        tc('#tp-views [data-view=list]');
+        if (!tq('.tp-agenda').textContent.includes('11:15')) return false;
         const root = tq('#todo-section');
         const projected = freedom.plannerToday('allowed');
         root.dataset.freedomToday='read';
@@ -206,6 +233,10 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         await tq('.tp-day-row .tp-check').onclick();
         if (!todo.tasks.find(t=>t.text===task)?.completed) return false;
         await handleUser({uid:'other',emailVerified:false});
+        for (const view of ['board','timeline','list']) {
+            tc('#tp-views [data-view='+view+']');
+            if (tq('[data-quest]') || tq('#todo-list').textContent.includes('Freedom')) return false;
+        }
         return !tq('[data-quest]') && !tq('#todo-list').textContent.includes('Freedom') && !!tq('.tp-day-row');
     })()`),true,'Personal tasks work without Freedom and stale actions cannot write');
     for (const [width,height] of [[320,640],[390,844],[853,533],[1024,640],[1440,900],[2560,1280]]) {
@@ -215,8 +246,9 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
     }
     await evaluate(`(async () => {
         await handleUser({uid:'allowed',emailVerified:true});
-        tc('#tp-views [data-view=list]');
+        tc('#tp-scope [data-scope=all]');
     })()`);
     await require('./activities-browser.cjs')({evaluate,resize,read});
+    await evaluate("Object.defineProperty(window,'localStorage',previousStorage); true");
     console.log('Todo planner browser checks passed.');
 };
