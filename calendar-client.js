@@ -18,6 +18,7 @@
     }
     function preview(t) {
         let start=t.startDate,end=t.endDate;
+        if(t.calendarAuto && !start && end?.length===10) start=end;
         if(!t.calendarBlock && start?.endsWith('T00:00') && end?.endsWith('T23:59')) {
             start=start.slice(0,10);end=end.slice(0,10);
         }
@@ -59,6 +60,7 @@
         }
         if(!data.connected) s.access=null;
         s.data=data;s.updated=Date.now();
+        if(data.pending && !data.error && !data.paused && (!data.sessionOnly || s.access)) schedule();
         if(s.period && data.connected) {
             s.range=null;
             range(s,s.period.first,s.period.last);
@@ -111,6 +113,7 @@
             }
         } finally {
             s.busy=false;
+            if(current===s && s.again) {s.again=false;schedule();}
             if(current===s && dialog.open && !quiet) show(s,message);
         }
     }
@@ -153,13 +156,13 @@
         if(data.sessionOnly) dialog.append(el('p','Đồng bộ khi mở FlowHub bằng cùng tài khoản Google. Khi phiên hết hạn hoặc tải lại trang, hãy kết nối lại. Google vẫn giữ các nhắc đã đồng bộ.'));
         const connect=connectButton('Kết nối Google',!!data.readOnly);
         if(s.login) {
-            dialog.append(el('p',s.login.email?'Dùng '+s.login.email+' cho lịch riêng FlowHub, giờ Việt Nam. Chỉ xuất việc bạn chọn.':'Hoàn tất đăng nhập ở cửa sổ Google.'));
+            dialog.append(el('p',s.login.email?'Dùng '+s.login.email+' cho lịch riêng FlowHub, giờ Việt Nam. Việc mới có lịch sẽ tự đồng bộ nếu bạn giữ dấu chọn.':'Hoàn tất đăng nhập ở cửa sổ Google.'));
             row(button('Hủy',()=>{s.login=null;s.access=null;show(s);}),s.login.email?
                 button('Xác nhận kết nối',()=>run(s,'confirm',s.login)):button('Kiểm tra cấp quyền',()=>run(s,'verify',s.login)));
             return;
         }
         if(!data.connected) {
-            dialog.append(el('p','Cho phép FlowHub tạo và quản lý lịch riêng FlowHub trên Google, theo giờ Việt Nam. Chỉ chia sẻ tên và thời gian của việc bạn chọn. Mặc định dùng thông báo Google cho việc đã liên kết có giờ nhắc phù hợp.'));
+            dialog.append(el('p','Cho phép FlowHub tạo và quản lý lịch riêng FlowHub trên Google, theo giờ Việt Nam. Mặc định đồng bộ tên và thời gian của To-do mới có lịch. Bạn có thể bỏ chọn khi tạo. Việc cũ vẫn cần chọn thủ công. Mặc định dùng thông báo Google cho việc đã liên kết có giờ nhắc phù hợp.'));
             row(connect,button('Kiểm tra kết nối',()=>run(s,'status')));
             return;
         }
@@ -173,6 +176,14 @@
                 if(confirm('Tạm dừng cả hai chiều? Các thông báo đã đặt trên Google có thể trùng với FlowHub.')) run(s,'pause');
             }),button('Đồng bộ ngay',()=>run(s,'sync')));
             dialog.append(el('p','FlowHub · UTC+7 · '+(data.last?'Lần cuối '+new Date(data.last).toLocaleString('vi-VN'):'Chưa hoàn tất đồng bộ')));
+            if(data.autoKey) {
+                const auto=el('input');auto.type='checkbox';auto.checked=data.autoNew!==false;
+                const label=el('label',' Tự đồng bộ To-do mới có lịch');
+                label.prepend(auto);
+                auto.onchange=()=>run(s,'preferences',{autoNew:auto.checked});
+                row(label);
+                dialog.append(el('p','Chỉ áp dụng khi tạo việc. Việc cũ, mẫu lặp và Freedom không tự xuất.'));
+            }
             if(data.error) row(el('p',messages[data.error]||'Lỗi kết nối'),connect);
             if(s.rangeError) dialog.append(el('p','Chưa đọc được các lần lặp hoặc lịch chỉ xem. Hãy đồng bộ lại.'));
             if(!data.readOnly) {
@@ -246,8 +257,28 @@
         }));
     }
     let timer;
+    function schedule() {
+        clearTimeout(timer);
+        timer=setTimeout(refresh,800);
+    }
+    function options() {
+        const a=current?.data;
+        if(!a?.connected || !a.autoKey || a.paused) return null;
+        return {key:a.autoKey,checked:a.autoNew!==false,needsLogin:a.sessionOnly && !current.access};
+    }
+    function badge(t) {
+        const data=current?.data;
+        if(!t || !data?.connected) return '';
+        const link=data.links.find(l=>l.taskId===t.id);
+        if(link?.status==='ok') return 'Đã liên kết Google Calendar';
+        if(link && link.status!=='pending') return messages[link.status]||'Cần kiểm tra Google Calendar';
+        if(link || (t.calendarAuto && t.calendarAuto===data.autoKey && !data.excluded?.includes(t.id) && !t.completed))
+            return data.sessionOnly && !current.access?'Kết nối lại Google để đồng bộ':'Đang chờ Google Calendar';
+        return '';
+    }
     function refresh() {
         const s=current;
+        if(s?.busy) {s.again=true;return;}
         if(s?.data.connected && (!s.data.sessionOnly || s.access) && !s.data.paused && !s.busy && !s.login && !s.data.error?.includes('reauth'))
             run(s,'auto',{},true);
     }
@@ -255,7 +286,7 @@
     root.__calendar={
         account(user,todo) {
             dialog.close();dialog.replaceChildren();
-            current=null;open.hidden=!user;
+            clearTimeout(timer);current=null;open.hidden=!user;
             if(!user) return;
             const s=current={user,todo,key:'flowhub_calendar_connected:'+user.uid,data:{}};
             if(location.hash==='#calendar') {
@@ -265,9 +296,28 @@
             }
             try { if(localStorage.getItem(s.key)) run(s,'status',{},true); } catch {}
         },
-        changed() {
-            clearTimeout(timer);
-            if(current?.data.connected) timer=setTimeout(refresh,1000);
+        changed() { if(current?.data.connected) schedule(); },
+        options,badge,
+        editor(task,creating) {
+            const host=$('calendar-task-option');
+            host.replaceChildren();host.hidden=true;
+            const opt=options(),state=badge(task);
+            if(state) {
+                host.hidden=false;
+                host.append(el('span',state));
+            } else if(opt && !current.data.excluded?.includes(task.id) && !task.completed) {
+                const check=el('input');check.type='checkbox';check.id='calendar-task-check';
+                check.checked=creating && opt.checked;
+                check.dataset.key=opt.key;
+                const label=el('label',opt.needsLogin?' Đồng bộ khi kết nối lại Google':' Đồng bộ Google Calendar');
+                label.prepend(check);
+                host.hidden=false;host.append(label);
+            }
+        },
+        mark(task) {
+            const check=$('calendar-task-check');
+            if(!check?.checked || check.dataset.key!==options()?.key || task.completed) return;
+            if(preview(task) || (!task.startDate && task.endDate?.length===10)) task.calendarAuto=check.dataset.key;
         },
         muted(t) {
             const s=current;

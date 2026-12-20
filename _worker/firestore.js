@@ -8,7 +8,7 @@ const value=v=>typeof v==='string'?{stringValue:v}:typeof v==='boolean'?{boolean
 const take=(fields,names)=>Object.fromEntries(names.map(k=>[k,scalar(fields?.[k])]));
 export function readTask(raw) {
     const f=raw.mapValue?.fields;
-    const t=take(f,['id','text','completed','calendarBlock','startDate','endDate']);
+    const t=take(f,['id','text','calendarAuto','completed','calendarBlock','startDate','endDate']);
     const reminder=f?.reminder?.mapValue?.fields;
     if(reminder) t.reminder=take(reminder,['enabled','completed','dismissed','stage','frequency','leadMinutes','datetime']);
     return t;

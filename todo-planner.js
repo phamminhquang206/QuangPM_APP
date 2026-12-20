@@ -514,7 +514,12 @@
             const description = el('textarea','');
             description.placeholder = 'Thêm mô tả…';
             description.setAttribute('aria-label','Mô tả');
+            const google = window.__calendar?.options();
+            const sync = input('checkbox','Đồng bộ Google Calendar');
+            sync.checked = !!google?.checked;
+            const syncLine=el('label','tp-google',sync,google?.needsLogin?'Đồng bộ khi kết nối lại Google':'Đồng bộ Google Calendar');
             const update = () => {
+                syncLine.hidden=!google || recurring() || !date.value;
                 const timed = !!(start.value || end.value);
                 date.required = timed || repeat.value !== '0' || !!lead.value;
                 start.required = end.required = timed;
@@ -536,7 +541,7 @@
             const more = btn('tp-link','Thêm tùy chọn',() => transfer(true));
             const form = el('form','',box('tp-between',el('strong','','Tạo công việc'),btn('tp-close','Đóng',()=>dialog.close(),'×')),
                 title,line('Ngày',date),box('tp-times',icon('clock'),start,'–',end,length),
-                line('Chủ đề',topic),line('Lặp lại',repeat),series,line('Nhắc nhở',lead),description,
+                line('Chủ đề',topic),line('Lặp lại',repeat),series,line('Nhắc nhở',lead),syncLine,description,
                 box('tp-between',more,submit));
             const transfer = detailed => {
                 update();
@@ -555,6 +560,8 @@
                 dialog.close();
                 const app = this.app;
                 app.openDateModal(null,data);
+                const detailSync=$('calendar-task-check');
+                if(detailSync && google && detailSync.dataset.key===google.key) detailSync.checked=sync.checked;
                 $('tp-interval').value = repeat.value;
                 $('tp-count').value = count.value;
                 $('tp-series').hidden = !Number(repeat.value);

@@ -33,6 +33,7 @@ function projection(text,start,end) {
 }
 function fromTask(t) {
     let {startDate:a,endDate:b}=t;
+    if(t.calendarAuto && !a && b?.length===10) a=b;
     if(!t.calendarBlock && a?.endsWith('T00:00') && b?.endsWith('T23:59')) {
         a=a.slice(0,10);b=b.slice(0,10);
     }

@@ -1490,6 +1490,7 @@
         this.editingDateTaskId = task.id;
         this.editorBase = structuredClone(task);
         this.planner.prepareEditor(task, !taskId);
+        window.__calendar?.editor(task,!taskId);
         window.__activities?.editorButtons();
         var titleEl = document.getElementById('modal-task-title-input') || this.modalTaskTitleInput;
         if (titleEl) {
@@ -1585,6 +1586,7 @@
 
         }
         this.planner.applyEditor(task);
+        window.__calendar?.mark(task);
         if (!this.newTask) {
             task = FlowSync.merge(this.editorBase,task,latest);
             this.tasks[this.tasks.indexOf(latest)] = task;

@@ -14,7 +14,7 @@ test('workerd sends test Web Push using D1 and simulated providers', async t => 
     const origin = 'https://app.example';
     const {outputFiles} = await build({entryPoints:['worker.js'],format:'esm',external:['node:*'],
         banner:{js:"import { createRequire } from 'node:module'; const require=createRequire('/worker.js');"},bundle:true,write:false});
-    const sent = [];
+    const sent = [],newTasks=[],created=new Map();
     let redirect = false;
     const mf = new Miniflare(convertV4MiniflareOptions({cf:false,
         modules:true, compatibilityFlags:['nodejs_compat'], script:process.env.WORKER_BUNDLE?readFileSync(process.env.WORKER_BUNDLE,'utf8'):outputFiles[0].text, compatibilityDate:'2026-06-01',d1Databases:['DB'],
@@ -25,12 +25,18 @@ test('workerd sends test Web Push using D1 and simulated providers', async t => 
             if(req.url.startsWith('https://identitytoolkit.googleapis.com/')) return Response.json({users:[{localId:'me',providerUserInfo:[{providerId:'google.com',rawId:'google-me'}]}]});
             if(req.url.startsWith('https://firestore.googleapis.com/')) return Response.json({fields:{items:{arrayValue:{values:[{mapValue:{fields:{
                 id:{stringValue:'existing'},text:{stringValue:'Existing'},startDate:{stringValue:'2028-01-01'},endDate:{stringValue:'2028-01-02'}
-            }}}]}}}});
+            }}},...newTasks]}}}});
             if(req.url.startsWith('https://openidconnect.googleapis.com/')) return Response.json({sub:'google-me',email_verified:true,email:'mock@example.test'});
             if(req.url.startsWith('https://www.googleapis.com/calendar/v3/calendars')) {
                 assert.equal(req.headers.get('Authorization'),'Bearer ephemeral');
                 const path=new URL(req.url).pathname;
-                if(path.endsWith('/events') && req.method==='POST') return Response.json({...await req.json(),etag:'1'});
+                if(path.endsWith('/events') && req.method==='POST') {
+                    const event={...await req.json(),etag:'1'};
+                    assert.ok(!created.has(event.id));
+                    created.set(event.id,event);
+                    return Response.json(event);
+                }
+                if(created.has(path.split('/').at(-1))) return Response.json(created.get(path.split('/').at(-1)));
                 if(path.endsWith('/events')) return Response.json({items:[],nextSyncToken:'cursor'});
                 if(path.includes('/events/')) return Response.json({},{status:404});
                 return Response.json({id:'dedicated',timeZone:'Asia/Ho_Chi_Minh'});
@@ -59,6 +65,21 @@ test('workerd sends test Web Push using D1 and simulated providers', async t => 
     const result=await calendar({action:'export',taskId:'existing',generation:initial.generation,
         preview:{text:'Existing',range:{start:'2028-01-01',end:'2028-01-02'}}});
     assert.equal(result.links[0].status,'ok');
+    assert.ok(initial.autoKey && initial.autoNew);
+    for(const [key,marker] of [['queued',initial.autoKey],['optout',null],['otherSession','old']]) {
+        const fields={id:{stringValue:key},text:{stringValue:key},endDate:{stringValue:'2028-01-09'}};
+        if(marker) fields.calendarAuto={stringValue:marker};
+        newTasks.push({mapValue:{fields}});
+    }
+    const auto=()=>calendar({action:'auto',generation:initial.generation});
+    assert.equal((await auto()).links.length,2);
+    assert.equal([...created.values()][1].summary,'queued');
+    assert.equal([...created.values()][1].end.date,'2028-01-10');
+    await auto();
+    assert.equal(created.size,2);
+    await calendar({action:'unlink',taskId:'queued',generation:initial.generation});
+    assert.equal((await auto()).links.length,1);
+    assert.equal(created.size,2);
     const row=await db.prepare('SELECT state FROM calendar_accounts').first();
     assert.ok(!row.state.includes('ephemeral'));
     assert.equal((await calendar({action:'disconnect',generation:initial.generation})).connected,false);

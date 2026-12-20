@@ -12,7 +12,7 @@ module.exports=async({read,evaluate,resize})=>{
         const task=todo.tasks.find(t=>t.calendarBlock);
         const stamp=task.startDate.slice(0,10);
         const event={text:'<img src=x> Google',id:'one',range:{start:stamp,end:stamp}};
-        const data={email:'demo@example.test',mode:'google',connected:true,events:[event],links:[],generation:'1'};
+        const data={email:'demo@example.test',mode:'google',connected:true,events:[event],links:[],generation:'1',autoKey:'key',autoNew:true};
         const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
         try {
             window.fetch=async(url,req)=>{
@@ -40,6 +40,24 @@ module.exports=async({read,evaluate,resize})=>{
             tc('[data-calendar=month]');
             if(![...document.querySelectorAll('.cal-chip')].some(n=>n.textContent.includes(event.text)) &&
                 ![...todo.planner.calendar.rows.values()].flat().some(r=>r.google)) throw Error('event');
+            todo.openDateModal(task.id);
+            if(tq('#calendar-task-check').checked) throw Error('Old task selected automatically');
+            todo.closeDateModal();
+            todo.planner.quickAdd(null,{}, {start:540,end:600},stamp);
+            const sync=tq('#tp-quick .tp-google input');
+            if(!sync.checked || !sync.offsetWidth) throw Error('Missing Google default');
+            sync.click();
+            tq('#tp-quick input[type=text]').value='Local';
+            tq('#tp-quick input[type=text]').dispatchEvent(new Event('input',{bubbles:true}));
+            tc('#tp-quick .tp-link');
+            if(tq('#calendar-task-check').checked) throw Error('Lost opt out');
+            const fresh={...task,id:'new'};
+            c.mark(fresh);
+            if(fresh.calendarAuto) throw Error('Opt out');
+            tq('#calendar-task-check').click();
+            c.mark(fresh);
+            if(fresh.calendarAuto!=='key' || !c.badge(fresh)) throw Error('New event');
+            todo.closeDateModal();
             tc('#google-open');
             c.account({uid:'other'},todo);
             await wait();

@@ -1,3 +1,9 @@
+#calendar-task-option {font-size:.9rem;color:var(--text-secondary);margin:8px 0}
+#tp-quick .tp-google,#calendar-task-option label {display:flex;gap:9px;align-items:center;cursor:pointer;font-size:.87rem}
+#tp-quick .tp-google[hidden],#calendar-task-option[hidden] {display:none!important}
+#tp-quick .tp-google input,#calendar-task-option input {appearance:auto;width:17px;height:17px;min-height:0;flex:none;accent-color:#6744d5}
+.cal-linked::before {content:'G';display:inline-grid;place-items:center;flex:none;margin-right:4px;border-radius:4px;background:#fff;color:#2465cd;font:bold 11px/15px system-ui;width:15px}
+.cal-linked.cal-wait::before {content:'…';color:#a15a02}
 #google-open[hidden] {display:none!important}
 #google-dialog {width:min(560px,95vw);max-height:86dvh;overflow:auto;margin:auto;border:1px solid var(--glass-border);
     border-radius:18px;padding:clamp(14px,3vw,26px);background:var(--bg-secondary,#fff);color:var(--text-primary);overflow-wrap:anywhere}

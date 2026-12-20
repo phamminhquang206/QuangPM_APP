@@ -200,6 +200,12 @@
             if(row.quest) b.dataset.freedom='';
             b.dataset.tint=row.google?1:row.quest?3:row.activity?2:this.p.topic(row.task).color;
             b.title=source+' · '+title+(row.timed?' – '+textTime(row.end):'');
+            const status=root.__calendar?.badge(row.task);
+            if(status) {
+                b.title+=' · '+status;
+                b.classList.add('cal-linked');
+                if(!status.startsWith('Đã')) b.classList.add('cal-wait');
+            }
             b.setAttribute('aria-label',b.title);
             if(row.completed) b.classList.add('cal-done');
             if(!editable && row.activity && iso(n)>root.ActivityCore.dayKey()) {

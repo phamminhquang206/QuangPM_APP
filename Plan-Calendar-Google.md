@@ -9,7 +9,7 @@
 - Tất cả → Dòng thời gian có Tuần, Tháng và Gantt. Có thể chọn ngày hoặc kéo khoảng giờ trong tuần để mở biểu mẫu. Việc chưa có ngày nằm trong khay riêng. Trên màn hình nhỏ, chọn số ngày để xem chi tiết.
 - Tạo nhanh → Lặp lại → Hằng ngày, Hằng tuần hoặc Hằng tháng → Chọn lịch lặp → Lưu. Mẫu dùng giờ Việt Nam, có thể đặt ngày kết thúc. Từng kỳ có trạng thái riêng trong Hôm nay và lịch Tuần/Tháng. Gantt vẫn dùng các To-do độc lập.
 - Worker xử lý kết nối, đối chiếu hai chiều, chọn kênh nhắc và xem lịch khác khi cấp thêm quyền. Đã thử với Firestore Emulator, Google giả lập và Miniflare. Phiên bản Worker thật đã được kiểm tra endpoint và cấu hình. Chưa gửi nhắc thử đến thiết bị thật.
-- Bản thử chỉ xuất từng việc được chọn. Chưa xuất theo khoảng hoặc tự động, chưa chia sẻ mô tả. Dùng múi giờ Việt Nam. Cấu trúc bản ghi bên dưới là thiết kế mở rộng. Bản thử gộp trạng thái và liên kết vào một tài liệu riêng mỗi UID.
+- To-do mới có lịch được chọn đồng bộ mặc định sau khi kết nối. Có thể bỏ chọn khi tạo hoặc tắt mặc định trong cài đặt. Việc cũ chưa liên kết cần chọn thủ công. Chưa xuất theo khoảng hoặc chia sẻ mô tả. Dùng múi giờ Việt Nam. Cấu trúc bản ghi bên dưới là thiết kế mở rộng. Bản thử gộp trạng thái và liên kết vào một tài liệu riêng mỗi UID.
 
 ## 1. Quyết định sản phẩm
 

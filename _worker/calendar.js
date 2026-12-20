@@ -10,6 +10,7 @@ const reason=e=>errors.includes(e.code)?e.code:'provider';
 const read=async(db,uid)=>JSON.parse((await sql(db,'SELECT state FROM calendar_accounts WHERE uid=?',uid).first())?.state||'{}');
 const publicState=a=>!a.active?{connected:false}:{
     connected:true,sessionOnly:!!a.sessionOnly,email:a.email,generation:a.generation,mode:a.mode,paused:a.paused,readOnly:a.readOnly,
+    autoKey:a.autoKey||a.generation,autoNew:a.autoNew!==false,excluded:a.excluded||[],
     error:a.error,last:a.last,pending:a.pending,
     links:a.links.map(({taskId,eventId,status,mute,conflict})=>({taskId,eventId,status,mute,conflict})),
     events:a.events.filter(e=>!a.links.some(l=>l.eventId===e.id))
@@ -111,6 +112,23 @@ export async function synchronize(a,api,store,input,save,guard) {
         // Write-ahead intent. A timeout after insert or Firestore PATCH reuses this exact ID.
         await save();
     }
+    // Only explicit creation-time markers qualify. Neither edits to old items nor
+    // a reconnect, deleted event or manual unlink should resurrect an export.
+    const autoKey=a.autoKey||a.generation;
+    const known=new Set([...a.links.map(l=>l.taskId),...(a.excluded||[])]);
+    let queued=0,waiting=false;
+    if(autoKey && ['auto','sync','confirm','resume'].includes(action)) {
+        for(const t of items) {
+            if(t.calendarAuto!==autoKey || t.completed || !t.id || known.has(t.id)) continue;
+            let base;
+            try {find(items,t.id);base=fromTask(t);} catch {continue;}
+            if(queued>=5 || a.links.length>=150) {waiting=true;break;}
+            a.links.push({taskId:t.id,eventId:id(),proof:id(),base,status:'pending',pending:true});
+            known.add(t.id);
+            queued++;
+        }
+        if(queued) await save();
+    }
     await pull(a,api);
     const completed=[];
     for(const l of [...a.links]) {
@@ -148,8 +166,9 @@ export async function synchronize(a,api,store,input,save,guard) {
         Object.assign(l,{status:'ok',conflict:null,dirty:false,pending:false,base:r.base,etag:r.etag,mute:r.mute,
             fingerprint:JSON.stringify([r.base,signature(r.task),a.mode])});
     }
-    a.pending=false;a.attempts=0;
+    a.pending=waiting;a.attempts=0;
     a.error=a.links.some(l=>!['ok','missing','conflict'].includes(l.status))?'partial':null;
+    if(waiting && a.links.length>=150) a.error='limit';
     if(!a.error) a.last=Date.now();
     await save();
     return doc;
@@ -201,7 +220,7 @@ async function command(env,who,input,notify) {
         check(identity && identity.email===input.email,'stale');
         await sql(db,"INSERT OR IGNORE INTO calendar_accounts(uid,state) VALUES(?,'{}')",uid).run();
     }
-    check(['confirm','auto','sync','mode','export','import','link','unlink','resolve','pause','resume','disconnect'].includes(action));
+    check(['confirm','auto','sync','preferences','mode','export','import','link','unlink','resolve','pause','resume','disconnect'].includes(action));
     return locked(db,uid,async(a,save,guard)=>{
         if(identity) {
             check(!a.sub || a.sub===identity.sub,'ownership');
@@ -209,10 +228,17 @@ async function command(env,who,input,notify) {
                 const consumed=await sql(db,'DELETE FROM calendar_sessions WHERE uid=? AND id=? AND expires>?',uid,input.key,Date.now()).run();
                 check(consumed.meta.changes===1,'stale');
             } else check(!a.secret,'ownership');
+            a.autoKey=a.active?(a.autoKey||a.generation):id();
             a.sessionOnly=sessionOnly;
             Object.assign(a,{links:[],events:[],mode:'google',...a,...identity,active:true,generation:id(),paused:false,error:null});
             await save();
         } else check(a.active && a.generation===input.generation,'stale');
+        if(action==='preferences') {
+            check(typeof input.autoNew==='boolean');
+            a.autoNew=input.autoNew;
+            await save();
+            return publicState(a);
+        }
         if(action==='disconnect') {
             let revokeFailed=false;
             if(input.revoke && a.secret) try {await google.revoke(uid,a.secret);} catch {revokeFailed=true;}
@@ -225,6 +251,8 @@ async function command(env,who,input,notify) {
         }
         if(action==='pause'||action==='resume') a.paused=action==='pause';
         if(a.paused || action==='unlink') {
+            if(action==='unlink' && a.links.some(l=>l.taskId===input.taskId))
+                a.excluded=[...new Set([...(a.excluded||[]),input.taskId])];
             if(action==='unlink') a.links=a.links.filter(l=>l.taskId!==input.taskId);
             if(a.paused) for(const l of a.links) l.mute=null;
             await save();await notify(a,(await readTodos(env,uid,authorization)).doc);
