@@ -42,6 +42,8 @@
         }
         return rows;
     }
+    const mins = s => Number(s.slice(0,2))*60 + Number(s.slice(3,5));
+    const hhmm = m => String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
     const validTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
     // One account-local overlay for all views. Keep the original task and rule dates intact.
     function dayPlan(uid, freedom) {
@@ -55,19 +57,30 @@
         try { slots = read(); } catch { slots = new Map(); }
         const key = t => t.activity ? 'habit:'+t.activity.id : t.quest ? 'quest:'+freedom.day+':'+t.quest.index : 'task:'+t.id;
         const time = t => {
-            if (slots.has(key(t))) return slots.get(key(t));
+            if (slots.has(key(t))) return scheduled(t);
+            if (t.calendarBlock && t.startDate?.startsWith(date+'T')) return t.startDate.slice(11,16);
             if (t.activity) return t.rule.reminder;
             for (const value of [t.startDate,t.endDate]) {
                 if (value?.startsWith(date+'T') && !['00:00','23:59'].includes(value.slice(11,16))) return value.slice(11,16);
             }
             return '';
         };
-        const write = (t,value) => {
+        const scheduled = t => slots.get(key(t))?.start ?? slots.get(key(t));
+        const duration = t => {
+            const saved = slots.get(key(t))?.duration;
+            if (Number.isFinite(saved) && saved > 0) return saved;
+            if (t.startDate?.startsWith(date+'T') && t.endDate?.startsWith(date+'T')) {
+                const span = mins(t.endDate.slice(11,16))-mins(t.startDate.slice(11,16));
+                if (span>0 && span<1439) return span;
+            }
+            return t.rule?.kind==='minutes' ? Math.min(1440,t.rule.target) : 30;
+        };
+        const write = (t,value,span) => {
             const next = read();
-            next.set(key(t),value);
+            next.set(key(t),value && span ? {start:value,duration:span} : value);
             localStorage.setItem(storageKey,JSON.stringify({date,slots:[...next]}));
         };
-        return { date, time, write, scheduled:t => slots.get(key(t)) };
+        return {date,time,write,scheduled,duration};
     }
     const icons = {
         clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 6v6l4 2',
@@ -145,7 +158,7 @@
             this.wide.addEventListener('change', () => this.render());
             $('tab-todo').addEventListener('click', () => this.refreshToday());
             this.refreshToday = () => {
-                if (this.scope === 'today' && this.ready && !this.drag && !this.draggingTime) this.render();
+                if (this.scope === 'today' && this.ready && !this.drag && !this.draggingTime && !$('tp-quick').open) this.render();
             };
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) this.refreshToday();
@@ -171,7 +184,7 @@
             $('tp-group').value = this.groups[this.scope];
             this.span = 14;
             this.origin = today() - (today() + 3) % 7;
-            $('btn-add-todo').onclick = () => app.openDateModal(null, this.scope === 'today' ? {endDate:iso(today())} : {});
+            $('btn-add-todo').onclick = e => this.quickAdd(e.currentTarget.getBoundingClientRect());
             $('tp-search').oninput = $('tp-filter').onchange = $('tp-group').onchange = () => this.render();
             $('tp-delete').onclick = () => {
                 const id = app.editingDateTaskId;
@@ -191,6 +204,8 @@
             this.dayScroll = null;
             this.draggingTime = false;
             this.showFinished = false;
+            $('tp-quick').close();
+            $('tp-quick').replaceChildren();
             $('tp-slot').close();
             $('tp-slot').replaceChildren();
             this.plan = null;
@@ -442,7 +457,7 @@
                 }
                 if (g !== habits && g !== quests) {
                     const defaults = byTopic ? {topicId:g.id} : {inProgress:g.id==='doing',completed:g.id==='done'};
-                    lane.append(btn('tp-new','＋ Thêm việc',() => this.app.openDateModal(null,{...defaults,endDate:iso(today())})));
+                    lane.append(btn('tp-new','＋ Thêm việc',e => this.quickAdd(e.currentTarget.getBoundingClientRect(),defaults)));
                     this.enableDrop(lane,byTopic,g);
                 }
                 board.append(lane);
@@ -450,13 +465,121 @@
             this.list.append(groups.length ? board : box('tp-empty','Không có công việc phù hợp'));
         }
         // Time blocking is a local overlay. Never change a deadline, a habit rule or a quest record.
+        quickAdd(anchor, defaults = {}, range = null) {
+            const dialog = $('tp-quick');
+            const input = (type, name, value='') => {
+                const field = el('input','');
+                field.type = type;
+                field.value = value;
+                field.setAttribute('aria-label',name);
+                return field;
+            };
+            const title = input('text','Tên công việc');
+            title.placeholder = 'Tên công việc';
+            title.required = true;
+            title.autofocus = true;
+            const date = input('date','Ngày',range || this.scope === 'today' ? iso(today()) : '');
+            const start = input('time','Bắt đầu',range ? hhmm(range.start) : '');
+            const end = input('time','Kết thúc',range ? hhmm(range.end) : '');
+            const length = el('span','tp-length');
+            const topic = select(el('select',''),[inbox,...this.topics],defaults.topicId || '');
+            const repeat = $('tp-interval').cloneNode(true);
+            repeat.removeAttribute('id');
+            repeat.value = '0';
+            const count = input('number','Số lần','2');
+            count.min = 2;
+            count.max = 30;
+            const series = el('label','tp-series','Số việc riêng (gồm lần đầu)',count);
+            const lead = select(el('select',''),[{id:'',name:'Không nhắc'},...[5,10,15,30].map(n=>({id:n,name:'Trước '+n+' phút'}))],'');
+            const description = el('textarea','');
+            description.placeholder = 'Thêm mô tả…';
+            description.setAttribute('aria-label','Mô tả');
+            const update = () => {
+                const timed = !!(start.value || end.value);
+                date.required = timed || repeat.value !== '0' || !!lead.value;
+                start.required = end.required = timed;
+                series.hidden = count.disabled = repeat.value === '0';
+                count.required = !series.hidden;
+                const minutes = end.value && start.value ? mins(end.value)-mins(start.value) : 0;
+                end.setCustomValidity(timed && end.value && minutes<=0 ? 'Giờ kết thúc phải sau giờ bắt đầu.' : '');
+                length.textContent = minutes>0 ? minutes+' phút' : '';
+                title.setCustomValidity(title.value.trim() ? '' : 'Nhập tên công việc.');
+            };
+            const line = (name,node,...rest) => el('label','tp-line',el('span','',name),node,...rest);
+            const submit = el('button','add-btn','Lưu');
+            submit.type = 'submit';
+            const more = btn('tp-link','Thêm tùy chọn',() => transfer(true));
+            const form = el('form','',box('tp-between',el('strong','','Tạo công việc'),btn('tp-close','Đóng',()=>dialog.close(),'×')),
+                title,line('Ngày',date),box('tp-times',icon('clock'),start,'–',end,length),
+                line('Chủ đề',topic),line('Lặp lại',repeat),series,line('Nhắc nhở',lead),description,
+                box('tp-between',more,submit));
+            const transfer = detailed => {
+                update();
+                if (!detailed && !form.reportValidity()) return;
+                if (detailed && ![date,start,end,count].every(n=>n.reportValidity())) return;
+                const timed = !!start.value;
+                const data = {...defaults,text:title.value.trim(),topicId:topic.value,description:description.value,
+                    startDate:timed ? date.value+'T'+start.value : '',
+                    endDate:timed ? date.value+'T'+end.value : date.value};
+                if (timed) data.calendarBlock = true;
+                dialog.close();
+                const app = this.app;
+                app.openDateModal(null,data);
+                $('tp-interval').value = repeat.value;
+                $('tp-count').value = count.value;
+                $('tp-series').hidden = !Number(repeat.value);
+                app.modalReminderEnable.checked = !!lead.value;
+                app.modalReminderFields.style.display = lead.value ? 'flex' : 'none';
+                $('tp-lead').value = lead.value || '5';
+                if (!detailed) app.saveDateFromModal();
+            };
+            form.oninput = update;
+            form.onsubmit = e => { e.preventDefault(); transfer(false); };
+            update();
+            dialog.replaceChildren(form);
+            dialog.style.left = dialog.style.top = '';
+            dialog.onclose = () => this.list.querySelector('.tp-selection')?.remove();
+            dialog.showModal();
+            if (anchor && innerWidth>650) {
+                const right = anchor.right+12, w = dialog.offsetWidth;
+                const x = range ? innerWidth-w-32 : right+w<innerWidth ? right : anchor.left-w-12>8 ? anchor.left-w-12 : innerWidth-w-18;
+                dialog.style.left = Math.max(8,x)+'px';
+                dialog.style.top = Math.max(8,Math.min(innerHeight-dialog.offsetHeight-10,anchor.top-60))+'px';
+            }
+        }
+        occurrences(task) {
+            const interval = Number($('tp-interval').value);
+            const items = [task];
+            if (!interval) return items;
+            for (let i=1; i<Number($('tp-count').value); i++) {
+                const copy = structuredClone(task);
+                copy.id = this.makeId();
+                const shift = value => value && iso(day(value)+interval*i)+value.slice(10);
+                copy.startDate = shift(task.startDate);
+                copy.endDate = shift(task.endDate);
+                if (copy.reminder) {
+                    copy.reminder.datetime = shift(copy.reminder.datetime);
+                    copy.reminder.stage = 0;
+                }
+                items.push(copy);
+            }
+            return items;
+        }
         dayTimeline(tasks, freedom) {
-            const {date,time,write} = this.plan;
+            const {date,time,write,duration} = this.plan;
+            const synced = t => !t.activity && !t.quest && t.calendarBlock &&
+                t.startDate?.startsWith(date+'T') && t.endDate?.startsWith(date+'T');
             const generation = this.savingToday;
-            const save = (t,value) => {
+            const save = (t,value,span=duration(t)) => {
                 if (!this.uid || generation !== this.savingToday || date !== iso(today())) return this.refreshToday();
                 try {
-                    write(t,value);
+                    if (synced(t)) {
+                        if (!this.app.tasks.includes(t)) return this.refreshToday();
+                        this.app.openDateModal(t.id);
+                        this.app.modalStartDate.value = value ? date+'T'+value : '';
+                        this.app.modalEndDate.value = date+'T'+(value ? hhmm(Math.min(1439,mins(value)+span)) : '23:59');
+                        this.app.saveDateFromModal();
+                    } else write(t,value,span);
                     this.todayError = '';
                 } catch {
                     this.todayError = 'Không lưu được giờ trên máy này. Kiểm tra quyền lưu trữ của trình duyệt.';
@@ -473,14 +596,34 @@
                 input.type = 'time';
                 input.required = true;
                 input.value = validTime(time(t)) ? time(t) : '09:00';
+                const finish = el('input','');
+                finish.type = 'time';
+                finish.required = true;
+                const align = () => {
+                    if (input.value) finish.value = hhmm(Math.min(1439,mins(input.value)+duration(t)));
+                    finish.setCustomValidity('');
+                };
+                input.oninput = align;
+                finish.oninput = () => finish.setCustomValidity('');
+                align();
                 const actions = box('tp-between',btn('tp-link','Hủy',() => dialog.close()));
-                if (validTime(time(t))) actions.append(btn('tp-link','Bỏ giờ',() => { dialog.close(); save(t,''); }));
+                if (validTime(time(t)) && !synced(t)) actions.append(btn('tp-link','Bỏ giờ',() => { dialog.close(); save(t,''); }));
                 const submit = el('button','add-btn','Lưu giờ');
                 submit.type = 'submit';
                 actions.append(submit);
                 const form = el('form','',el('h3','',t.text),el('label','','Giờ bắt đầu hôm nay',input),
-                    el('small','','Chỉ lưu trên máy này. Hạn gốc và lịch lặp được giữ nguyên.'),actions);
-                form.onsubmit = e => { e.preventDefault(); dialog.close(); save(t,input.value); };
+                    el('label','','Giờ kết thúc',finish),
+                    el('small','',synced(t) ? 'Thay đổi giờ của công việc To-do.' : 'Chỉ lưu trên máy này. Hạn gốc và lịch lặp được giữ nguyên.'),actions);
+                form.onsubmit = e => {
+                    e.preventDefault();
+                    const span = mins(finish.value)-mins(input.value);
+                    if (span<=0) {
+                        finish.setCustomValidity('Giờ kết thúc phải sau giờ bắt đầu.');
+                        return finish.reportValidity();
+                    }
+                    dialog.close();
+                    save(t,input.value,span);
+                };
                 dialog.replaceChildren(form);
                 dialog.showModal();
                 input.focus();
@@ -515,6 +658,10 @@
                     if (!moving) return;
                     e.preventDefault();
                     this.draggingTime = false;
+                    if (when && e.clientY) {
+                        const offset = e.clientY-node.getBoundingClientRect().top;
+                        when = hhmm(Math.min(1425,mins(when)+snap(offset*60/node.offsetHeight)));
+                    }
                     save(moving,when);
                 };
             };
@@ -533,29 +680,126 @@
             clock.tabIndex = 0;
             clock.setAttribute('aria-label','Lịch hôm nay');
             const now = new Date();
-            const pad = n => String(n).padStart(2,'0');
-            const planned = open.filter(t => validTime(time(t))).sort((a,b) => time(a).localeCompare(time(b)));
+            const snap = n => Math.round(n/15)*15;
+            const limit = (n,min,max) => Math.max(min,Math.min(max,n));
+            const yMinutes = y => (y-clock.firstChild.getBoundingClientRect().top)*60/clock.firstChild.offsetHeight;
+            const preview = (a,b) => {
+                const node = box('tp-selection');
+                const paint = () => {
+                    const step = clock.firstChild.offsetHeight/60;
+                    node.style.top = a*step+'px';
+                    node.style.height = (b-a)*step+'px';
+                    node.textContent = hhmm(a)+' – '+hhmm(b)+' · '+(b-a)+' phút';
+                };
+                clock.firstChild.querySelector('.tp-events').append(node);
+                paint();
+                return {node,update(start,end){a=start;b=end;paint();}};
+            };
+            const gesture = (e,item,resize=false) => {
+                if (e.button!==0 || !e.isPrimary || this.draggingTime) return;
+                const handle = e.currentTarget;
+                const origin = yMinutes(e.clientY);
+                const base = limit(snap(origin),0,1425);
+                let a = item?.start ?? base, b = item?.end ?? Math.min(1439,base+30);
+                let moved = false;
+                const draft = preview(a,b);
+                this.draggingTime = true;
+                handle.setPointerCapture(e.pointerId);
+                handle.onpointermove = move => {
+                    if (move.pointerId!==e.pointerId || (!moved && Math.abs(move.clientY-e.clientY)<5)) return;
+                    moved = true;
+                    const y = yMinutes(move.clientY);
+                    if (!item) {
+                        a = limit(Math.min(base,snap(y)),0,1425);
+                        b = Math.min(1439,Math.max(a+15,base,snap(y)));
+                    } else if (resize) {
+                        b = limit(snap(y),a+15,1439);
+                    } else {
+                        const length = item.end-item.start;
+                        a = limit(item.start+snap(y-origin),0,1439-length);
+                        b = a+length;
+                    }
+                    draft.update(a,b);
+                };
+                handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = event => {
+                    if (event.pointerId!==e.pointerId) return;
+                    handle.onpointerup = handle.onpointermove = handle.onpointercancel = handle.onlostpointercapture = null;
+                    this.draggingTime = false;
+                    if (event.type!=='pointerup' || !clock.isConnected || date!==iso(today())) return draft.node.remove();
+                    if (!item) {
+                        this.quickAdd(draft.node.getBoundingClientRect(),{},{start:a,end:b});
+                    } else {
+                        draft.node.remove();
+                        if (moved && (a!==item.start || b!==item.end)) save(item.task,hhmm(a),b-a);
+                    }
+                };
+            };
             for (let h=0; h<24; h++) {
-                const label = pad(h)+':00';
+                const label = hhmm(h*60);
                 const events = box('tp-events');
                 const hour = box('tp-hour',el('time','',label),events);
-                for (const t of planned.filter(t => time(t).startsWith(pad(h)))) {
-                    const event = block(t);
-                    if (!events.childElementCount) event.style.marginTop = Number(time(t).slice(3))/60*90+'px';
-                    events.append(event);
-                }
+                events.onpointerdown = e => {
+                    if (e.target===events) gesture(e);
+                };
                 if (h === now.getHours()) {
-                    const marker = el('span','tp-now',pad(h)+':'+pad(now.getMinutes()));
+                    const marker = el('span','tp-now',hhmm(h*60+now.getMinutes()));
                     marker.style.top = now.getMinutes()/60*100+'%';
                     hour.append(marker);
                 }
                 drop(hour,label);
                 clock.append(hour);
             }
+            const planned = open.filter(t => validTime(time(t))).map(task => {
+                const start = mins(time(task));
+                return {task,start,end:Math.min(1439,start+duration(task))};
+            }).sort((a,b)=>a.start-b.start || b.end-a.end);
+            // Allocate parallel columns only within each connected group of overlaps.
+            let cluster, until = -1;
+            for (const item of planned) {
+                if (item.start>=until) cluster = [];
+                let col = cluster.findIndex(end=>end<=item.start);
+                if (col<0) col = cluster.length;
+                cluster[col] = item.end;
+                item.col = col;
+                item.cluster = cluster;
+                until = Math.max(until,item.end);
+            }
+            for (const item of planned) {
+                const {task,start,end,col,cluster} = item;
+                const card = block(task);
+                card.draggable = false;
+                card.ondragstart = null;
+                const height = end-start;
+                card.classList.toggle('tp-short',height<45);
+                card.classList.toggle('tp-tight',height<25);
+                card.title = task.text+' · '+hhmm(start)+' – '+hhmm(end)+(task.quest?' · Freedom · +'+task.quest.xp+' XP':'');
+                if (task.quest) card.classList.add('tp-quest-block');
+                card.style.top = (start%60)/60*100+'%';
+                card.style.height = height/60*100+'%';
+                card.style.left = col*100/cluster.length+'%';
+                card.style.width = 'calc('+100/cluster.length+'% - 6px)';
+                const timeButton = card.querySelector('.tp-hour-btn');
+                timeButton.title = card.title;
+                timeButton.after(el('span','tp-range-end','– '+hhmm(end)));
+                if (height>=45) timeButton.after(el('span','tp-span',height+' phút'));
+                const meta = card.querySelector('.tp-meta');
+                if (meta && !task.quest) {
+                    meta.querySelector('.tp-date')?.remove();
+                    meta.querySelector('.tp-tag')?.remove();
+                    if (task.reminder?.enabled) meta.prepend(el('span','tp-date',icon('bell'),'Trước '+(task.reminder.leadMinutes ?? 5)+' phút'));
+                }
+                const grip = el('span','tp-resize');
+                grip.title = 'Kéo để đổi giờ kết thúc';
+                card.append(grip);
+                card.onpointerdown = e => {
+                    if (!e.target.closest('button')) gesture(e,item,e.target===grip);
+                };
+                clock.children[Math.floor(start/60)].querySelector('.tp-events').append(card);
+            }
             const rail = box('tp-rail',tray,complete);
             this.list.append(box('tp-day-plan',rail,clock));
             rail.scrollTop = this.railScroll || 0;
-            const initial = planned.length ? Number(time(planned[0]).slice(0,2)) : now.getHours();
+            const initial = planned.length ? Math.floor(planned[0].start/60) : now.getHours();
             clock.scrollTop = this.dayScroll ?? clock.children[Math.max(0,initial-1)].offsetTop;
         }
         board(tasks) {
@@ -572,7 +816,7 @@
                 const head = box('tp-lane-head', el('strong','',g.name), el('span','tp-count',String(active.length)));
                 if (byTopic && g !== inbox) head.append(btn('tp-more', 'Sửa hoặc sắp xếp chủ đề', () => this.editTopic(g), '•••'));
                 const defaults = byTopic ? { topicId: g.id } : { inProgress: g.id === 'doing', completed: g.id === 'done' };
-                lane.append(head, btn('tp-new','＋ Thêm việc', () => this.app.openDateModal(null, defaults)));
+                lane.append(head, btn('tp-new','＋ Thêm việc', e => this.quickAdd(e.currentTarget.getBoundingClientRect(),defaults)));
                 const add = t => {
                     const card = box('tp-card' + (t.completed ? ' is-done' : ''));
                     card.draggable = true;
@@ -814,6 +1058,11 @@
             this.unsavedSub = this.pending.get(t.id) || '';
             $('todo-date-modal-title').textContent = creating ? 'Thêm công việc' : 'Chi tiết công việc';
             $('tp-delete').hidden = creating;
+            $('tp-description').value = t.description || '';
+            $('tp-lead').value = t.reminder?.leadMinutes ?? 5;
+            $('tp-series').hidden = true;
+            $('tp-interval').value = '0';
+            $('tp-count').value = '2';
             select($('tp-task-topic'),[inbox,...this.topics],this.topic(t).id);
             select($('tp-task-status'),states,status(t).id);
             $('tp-detail-subs').replaceChildren(this.checklist(this.draft,true));
@@ -828,12 +1077,15 @@
             const a = this.app;
             a.modalTaskTitleInput.setCustomValidity(a.modalTaskTitleInput.value.trim() ? '' : 'Hãy nhập tên công việc.');
             const start = a.modalStartDate.value, end = a.modalEndDate.value;
-            a.modalEndDate.setCustomValidity(start && end && start > end ? 'Ngày kết thúc phải sau ngày bắt đầu.' :
+            if ($('tp-interval').value !== '0' && !$('tp-count').reportValidity()) return false;
+            a.modalEndDate.setCustomValidity(!start && !end && $('tp-interval').value !== '0' ? 'Chọn ngày để lặp lại.' :
+                start && end && start > end ? 'Ngày kết thúc phải sau ngày bắt đầu.' :
                 !start && !end && a.modalReminderEnable.checked ? 'Chọn ngày để bật nhắc nhở.' : '');
             return a.modalTaskTitleInput.reportValidity() && a.modalStartDate.reportValidity() && a.modalEndDate.reportValidity();
         }
         applyEditor(t) {
             t.text = this.app.modalTaskTitleInput.value.trim();
+            if ($('tp-description').value || t.description) t.description = $('tp-description').value;
             t.topicId = $('tp-task-topic').value;
             t.subtasks = this.draft.subtasks;
             if (this.unsavedSub.trim()) t.subtasks.push({id:this.makeId(), text:this.unsavedSub.trim(), completed:false});
@@ -900,7 +1152,7 @@
                 bar.style.left = (Math.max(a,start)-start)*100/this.span+'%';
                 bar.style.width = (Math.min(b,stop)-Math.max(a,start)+1)*100/this.span+'%';
                 bar.firstChild.style.width = fraction(t)*100+'%';
-                this.dragBar(bar,track,t);
+                this.dragBar(bar,track,t,start,a,b);
                 track.append(bar);
                 if (subs(t).length) name.prepend(btn('tp-arrow','Xem việc con',() => {
                     if (this.expanded.has(t.id)) this.expanded.delete(t.id); else this.expanded.add(t.id);
@@ -915,27 +1167,44 @@
             this.list.append(grid);
             if (other.children.length>1) this.list.append(other);
         }
-        dragBar(bar, track, t) {
+        dragBar(bar, track, t, start, a, b) {
+            for (const edge of ['start','end']) {
+                if (edge==='start' ? a<start : b>=start+this.span) continue;
+                const grip = el('span','tp-edge');
+                grip.dataset.edge = edge;
+                grip.title = edge==='start' ? 'Kéo để đổi ngày bắt đầu' : 'Kéo để đổi ngày kết thúc';
+                bar.append(grip);
+            }
             bar.onpointerdown = e => {
-                if (e.button !== 0) return;
-                const step = track.clientWidth / this.span;
-                let delta = 0;
+                if (e.button !== 0 || !e.isPrimary) return;
+                const edge = e.target.dataset.edge;
+                const step = track.getBoundingClientRect().width / this.span;
+                let left = a, right = b;
                 bar.setPointerCapture(e.pointerId);
                 bar.onpointermove = move => {
-                    delta = Math.round((move.clientX - e.clientX) / step);
-                    bar.style.transform = 'translateX(' + step*delta + 'px)';
+                    const delta = Math.round((move.clientX-e.clientX)/step);
+                    left = edge==='end' ? a : edge==='start' ? Math.min(b,a+delta) : a+delta;
+                    right = edge==='start' ? b : edge==='end' ? Math.max(a,b+delta) : b+delta;
+                    bar.style.left = (Math.max(start,left)-start)*step+'px';
+                    bar.style.width = Math.max(1,(Math.min(start+this.span,right+1)-Math.max(start,left))*step)+'px';
+                    bar.dataset.preview = short(iso(left))+' – '+short(iso(right));
                 };
-                bar.onpointerup = bar.onpointercancel = event => {
-                    bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
-                    bar.style.transform = '';
-                    if (!delta || event.type === 'pointercancel') return;
-                    // Preview the shifted dates in the editor before committing reminders.
+                const original = bar.style.cssText;
+                bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = event => {
+                    bar.onpointermove = bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = null;
+                    bar.style.cssText = original;
+                    delete bar.dataset.preview;
+                    if (event.type!=='pointerup' || (left===a && right===b) || !this.app.tasks.includes(t)) return;
                     const click = bar.onclick;
                     bar.onclick = null;
                     setTimeout(() => { bar.onclick = click; }, 350);
                     this.app.openDateModal(t.id);
-                    for (const field of [this.app.modalStartDate,this.app.modalEndDate]) {
-                        if (field.value) field.value = iso(day(field.value)+delta)+field.value.slice(10);
+                    const first = this.app.modalStartDate, last = this.app.modalEndDate;
+                    if (first.value || edge) first.value = iso(left)+(first.value.slice(10)||'T00:00');
+                    if (last.value || edge) last.value = iso(right)+(last.value.slice(10)||'T23:59');
+                    if (first.value && last.value && first.value>last.value) {
+                        if (edge==='start') first.value=last.value;
+                        else last.value=first.value;
                     }
                 };
             };

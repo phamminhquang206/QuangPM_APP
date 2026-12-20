@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="focus-room.css?v=10">
     <link rel="stylesheet" href="stock/stock-feature.css?v=1.5">
     <link rel="stylesheet" href="assistant.css?v=5">
-    <link rel="stylesheet" href="todo-planner.css?v=5">
+    <link rel="stylesheet" href="todo-planner.css?v=6">
     <link rel="stylesheet" href="activities.css?v=1">
 
     <!-- PWA Meta Tags -->
@@ -400,6 +400,7 @@
             </div>
             <div id="tp-mobile-filters"></div>
             <div id="todo-list"></div>
+            <dialog id="tp-quick" aria-label="Tạo công việc"></dialog>
             <dialog id="tp-slot" aria-label="Xếp giờ hôm nay"></dialog>
             <dialog id="tp-topic-dialog" aria-label="Quản lý chủ đề"></dialog>
         </section>
@@ -997,6 +998,11 @@
                     <button type="button" class="act-btn" id="activity-task-focus" hidden>Tập trung</button>
                     <button type="button" class="act-btn" id="activity-bind" hidden>Liên kết Freedom</button>
                 </div>
+                <textarea id="tp-description" class="todo-date-input" rows="2" placeholder="Thêm mô tả…" aria-label="Mô tả"></textarea>
+                <div id="tp-series" class="tp-fields" hidden>
+                    <label>Tạo các việc riêng<select id="tp-interval"><option value="0">Không lặp lại</option><option value="1">Hàng ngày</option><option value="7">Hàng tuần</option></select></label>
+                    <label>Số lần (gồm lần đầu)<input type="number" id="tp-count" min="2" max="30" value="2"></label>
+                </div>
                 <div id="tp-detail-subs"></div>
                 <div class="todo-date-modal-fields">
                     <div class="todo-date-field">
@@ -1205,7 +1211,7 @@
     <script src="focus-room-art.js?v=19"></script>
     <script src="focus-room.js?v=9"></script>
     <script src="freedom.js?v=9"></script>
-    <script src="todo-planner.js?v=5"></script>
+    <script src="todo-planner.js?v=6"></script>
     <script src="activity-core.js?v=1"></script>
     <script src="activity-store.js?v=1"></script>
     <script src="activities.js?v=1"></script>
@@ -1213,7 +1219,7 @@
     <script src="todo-push.js"></script>
     <script src="note-tools.js?v=5"></script>
     <script src="flow-sync.js?v=2"></script>
-    <script src="app.js?v=2.46"></script>
+    <script src="app.js?v=2.47"></script>
 
     <!-- Register the PWA worker and prompt when a new build is ready. -->
     <script>

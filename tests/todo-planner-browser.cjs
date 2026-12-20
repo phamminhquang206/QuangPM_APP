@@ -84,7 +84,7 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         document.querySelectorAll('.tp-lane').length`),3);
     assert.equal(await evaluate(`
         tq('#tp-group').value='topic';todo._render();
-        tc('.tp-lane .tp-new');tq('#modal-task-title-input').value='ABC <b>test</b>';tc('#modal-task-date-save');
+        tc('.tp-lane .tp-new');tc('#tp-quick .tp-link');tq('#modal-task-title-input').value='ABC <b>test</b>';tc('#modal-task-date-save');
         todo.tasks[0].text === 'ABC <b>test</b>' && !tq('.tp-card b')`),true);
     assert.equal(await evaluate(`
         tc('.tp-lane-head .tp-more');tq('#tp-topic-dialog input').value='Dự án';
@@ -106,6 +106,25 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         tc('#modal-task-date-cancel');
         return Date.parse(preview)-Date.parse(todo.tasks[1].endDate)===86400000;
     })()`),true,'Dragging one day previews a change and cancel preserves original deadline');
+    const drag = async (x,y,dx,dy) => {
+        for (const [type,offset,buttons] of [['mousePressed',0,1],['mouseMoved',1,1],['mouseReleased',1,0]]) {
+            await send('Input.dispatchMouseEvent',{type,x:x+dx*offset,y:y+dy*offset,button:'left',buttons,clickCount:1},sessionId);
+        }
+    };
+    for (const edge of ['start','end']) {
+        const p = await evaluate(`(() => {
+            const grip = tq('.tp-bar [data-edge=${edge}]');
+            const rect = grip.getBoundingClientRect();
+            return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,step:grip.closest('.tp-dates').offsetWidth/14};
+        })()`);
+        await drag(p.x,p.y,edge==='start'?-p.step:p.step,0);
+        assert.deepEqual(await evaluate(`(() => {
+            const task = todo.tasks.find(t=>t.id===todo.editingDateTaskId);
+            const delta = ['start','end'].map(key=>(Date.parse(tq('#modal-task-'+key+'-date').value.slice(0,10))-Date.parse(task[key+'Date']))/86400000);
+            tc('#modal-task-date-cancel');
+            return delta;
+        })()`),edge==='start'?[-1,0]:[0,1],'Resize only '+edge);
+    }
     assert.equal(await evaluate(`(() => {
         const zoom=tq('#tp-period select');
         zoom.value='month';zoom.dispatchEvent(new Event('change'));
@@ -192,8 +211,16 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         tq('.tp-clock').children[10].ondrop({preventDefault(){}});
         const event = tq('.tp-clock .tp-block');
         if (event.querySelector('.tp-name').textContent!==name) return false;
+        const quest = tq('.tp-tray [data-quest]')?.closest('.tp-block');
+        if (!quest) return false;
+        quest.ondragstart({dataTransfer:new DataTransfer()});
+        tq('.tp-clock').children[15].ondrop({preventDefault(){}});
+        const projectedCard = tq('.tp-clock .tp-quest-block');
+        if (!projectedCard?.textContent.includes('XP') || history!==JSON.stringify([...store]) ||
+                original!==JSON.stringify(todo.tasks)) return false;
         tc('.tp-clock .tp-hour-btn');
         tq('#tp-slot input').value='11:15';
+        tq('#tp-slot input').dispatchEvent(new Event('input'));
         tq('#tp-slot form').requestSubmit();
         tc('#tp-scope [data-scope=all]');
         if (tq('[data-quest]') || tq('.tp-clock')) return false;
@@ -249,6 +276,64 @@ module.exports = async function testPlanner({ evaluate, send, sessionId, source 
         tc('#tp-scope [data-scope=all]');
     })()`);
     await require('./activities-browser.cjs')({evaluate,resize,read});
-    await evaluate("Object.defineProperty(window,'localStorage',previousStorage); true");
+    await resize(1440,900);
+    const point = await evaluate(`(() => {
+        tc('#tp-scope [data-scope=today]');
+        tc('#tp-views [data-view=timeline]');
+        const clock = tq('.tp-clock');
+        clock.scrollTop = clock.children[8].offsetTop;
+        const r = clock.children[9].querySelector('.tp-events').getBoundingClientRect();
+        return {x:r.left+70,y:r.top+3,h:r.height};
+    })()`);
+    await drag(point.x,point.y,0,point.h*1.5);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#tp-quick[open] input[type=time]')].map(e=>e.value)`),['09:00','10:30']);
+    assert.equal(await evaluate(`(async()=>{
+        const name=tq('#tp-quick input[type=text]');
+        name.value='Calendar test';
+        name.dispatchEvent(new Event('input',{bubbles:true}));
+        tq('#tp-quick textarea').value='Description';
+        tq('#tp-quick form').requestSubmit();
+        await afterSync();
+        const saved=todo.tasks[0];
+        return saved.calendarBlock && saved.description==='Description' && saved.startDate.endsWith('09:00') && saved.endDate.endsWith('10:30');
+    })()`),true,'Create a dated task directly on calendar');
+    const locate = async where => evaluate(`(() => {
+        const card=[...document.querySelectorAll('.tp-clock .tp-block')].find(n=>n.textContent.includes('Calendar test'));
+        const r=card.getBoundingClientRect();
+        return {x:r.left+r.width/2,y:${where==='edge'?'r.bottom-4':'r.top+10'}};
+    })()`);
+    const grip = await locate('edge');
+    await drag(grip.x,grip.y,0,point.h/2);
+    assert.equal(await evaluate("afterSync().then(()=>todo.tasks[0].endDate.slice(11))"),'11:00');
+    const move = await locate('center');
+    await drag(move.x,move.y,0,point.h/4);
+    assert.deepEqual(await evaluate("afterSync().then(()=>[todo.tasks[0].startDate.slice(11),todo.tasks[0].endDate.slice(11)])"),['09:15','11:15']);
+    await drag(point.x,point.y,0,0);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#tp-quick[open] input[type=time]')].map(e=>e.value)`),['09:00','09:30']);
+    assert.equal(await evaluate(`(async()=>{
+        const form = tq('#tp-quick form');
+        form.querySelector('input[type=text]').value='Recurring';
+        form.querySelectorAll('select')[1].value='7';
+        form.querySelectorAll('select')[2].value='10';
+        form.dispatchEvent(new Event('input',{bubbles:true}));
+        form.requestSubmit();
+        await afterSync();
+        const [a,b] = todo.tasks;
+        const cards = [...document.querySelectorAll('.tp-clock .tp-block')].filter(n=>/Calendar test|Recurring/.test(n.innerText));
+        return a.id!==b.id && b.text==='Recurring' && a.reminder.leadMinutes===10 &&
+            a.startDate===a.reminder.datetime && Date.parse(b.startDate)-Date.parse(a.startDate)===604800000 &&
+            cards.length===2 && cards[0].getBoundingClientRect().right<=cards[1].getBoundingClientRect().left;
+    })()`),true,'Overlaps, independent repeats and advance notice');
+    for (const [width,height] of [[320,568],[390,844],[853,533],[1024,640],[1440,900],[2560,1280]]) {
+        await resize(width,height);
+        assert.equal(await evaluate(`(() => {
+            tc('#btn-add-todo');
+            const dialog=tq('#tp-quick'), r=dialog.getBoundingClientRect();
+            const ok=r.left>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && dialog.scrollWidth<=dialog.clientWidth+1;
+            dialog.close();
+            return ok;
+        })()`),true,'Quick form fits '+width);
+    }
+    await evaluate("tc('#tp-scope [data-scope=all]');tc('#tp-views [data-view=list]');Object.defineProperty(window,'localStorage',previousStorage); true");
     console.log('Todo planner browser checks passed.');
 };

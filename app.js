@@ -1543,7 +1543,7 @@
         if (changed) {
             if (isReminder) {
                 var initialDt = '';
-                if (freq !== 'once' && task.startDate) {
+                if ((task.calendarBlock || freq !== 'once') && task.startDate) {
                     initialDt = task.startDate;
                 } else {
                     initialDt = task.endDate || task.startDate || '';
@@ -1590,7 +1590,7 @@
             this.tasks[this.tasks.indexOf(latest)] = task;
         }
         if (this.newTask) {
-            this.tasks.unshift(task);
+            this.tasks.unshift(...this.planner.occurrences(task));
             this.planner.resetFilters();
         }
         this._saveTasks();

@@ -5,19 +5,19 @@ try {
   if (error.name !== 'SyntaxError') throw error;
 }
 
-const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v120'}`;
+const CACHE_NAME = `quangpm-app-${self.FLOWHUB_BUILD_REVISION || 'v121'}`;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css?v=2.47',
   './flow-sync.js?v=2',
-  './app.js?v=2.46',
+  './app.js?v=2.47',
   './note-tools.js?v=5',
   './note-tools.css?v=4',
   './todo-push.js',
   './push-config.js',
-  './todo-planner.css?v=5',
-  './todo-planner.js?v=5',
+  './todo-planner.css?v=6',
+  './todo-planner.js?v=6',
   './activity-core.js?v=1',
   './activity-store.js?v=1',
   './activities.js?v=1',
